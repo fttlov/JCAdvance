@@ -847,9 +847,9 @@ Rewrote the `CalcMotionStick` function (in `DSAdvance.h`) to eliminate sudden st
   </details>
 
 <details>
-  <summary><h3>DualShock 4 Emulation for Nintendo controllers</h3></summary>
+  <summary><h3>DualShock 4 Emulation (for Nintendo controllers)</h3></summary>
 
-### DualShock 4 DirectInput Emulation:** Creates a DirectInput Wireless Controller rather than XInput Xbox 360  for classic PC games like *F.E.A.R., or classic NFS series or for passing Joy-Con with gyro data support to STEAM/RPCS3. Full support for all buttons, axes, gyro data and vibration feedback.
+**DualShock 4 DirectInput Emulation:** Creates a DirectInput Wireless Controller rather than XInput Xbox 360  for classic PC games like *F.E.A.R., or classic NFS series or for passing Joy-Con with gyro data support to STEAM/RPCS3. Full support for all buttons, axes, gyro data and vibration feedback.
 
 #### DS4 IMU Passthrough & Synthetic DS4 Gyro (`DS4GyroToSteam`):
 * Added full IMU passthrough (`DS4_REPORT_EX`) for Nintendo controllers emulating a DualShock 4, enabling native motion support in **Steam Input (SIAPI)**, **RPCS3 (SIXAXIS)**, and other DS4-compatible games/emulators *(combine with `Stick-as-Triggers` for analog triggers)*.
