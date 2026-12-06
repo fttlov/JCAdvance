@@ -846,30 +846,6 @@ Rewrote the `CalcMotionStick` function (in `DSAdvance.h`) to eliminate sudden st
 
   </details>
 
-<details>
-  <summary><h3>DualShock 4 Emulation (for Nintendo controllers)</h3></summary>
-
-**DualShock 4 DirectInput Emulation:** Creates a DirectInput Wireless Controller rather than XInput Xbox 360  for classic PC games like *F.E.A.R., or classic NFS series or for passing Joy-Con with gyro data support to STEAM/RPCS3. Full support for all buttons, axes, gyro data and vibration feedback.
-
-#### DS4 IMU Passthrough & Synthetic DS4 Gyro (`DS4GyroToSteam`):
-* Added full IMU passthrough (`DS4_REPORT_EX`) for Nintendo controllers emulating a DualShock 4, enabling native motion support in **Steam Input (SIAPI)**, **RPCS3 (SIXAXIS)**, and other DS4-compatible games/emulators *(combine with `Stick-as-Triggers` for analog triggers)*.
-* New profile setting `[SETTINGS] DS4GyroToSteam`:
-  * **`0` (Raw IMU Mode):** Sends unprocessed raw gyro and accelerometer data directly to Steam Input / RPCS3 (all motion tuning is handled on the Steam/emulator side). JCAdvance standard Gyro Mouse / Gyro Stick remains available.
-  * **`1` (Synthetic DS4 Gyro — JCAdvance-Managed):** Turns Steam Input into a 1:1 passthrough while keeping the entire JCAdvance pipeline active:
-    * All JCAdvance features work natively inside Steam Input games: **Planar Space**, **Ratchet Delay (`RatchetDelayTime`)**, **EMA Smoothing**, **Tightening**, **Parametric Gyro Acceleration**, **Action Layers + MUTE**, and stick **(Anti-)Deadzone / Linearity**.
-    * Uses **Gyro Mouse** profile parameters (`MouseSensX/Y`, `MouseSmooth`, linear acceleration). Standard Gyro Mouse/Stick output is automatically disabled to prevent double input.
-    * Injects a static `(0, +1g, 0)` gravity vector so Steam Input applies an identity transform with **zero double Gyro Space distortion**.
-* **Recommended Steam Input Setup (`DS4GyroToSteam = 1`):**
-  * Enable **PlayStation Controller Support** in Steam.
-  * Set all Steam gyro filters (Smoothing, Tightening, Acceleration, Deadzone) to `0` / Default and activation to **Always On**.
-  * Set Gyro Space to **Local Space → Yaw**.
-  * Set Steam Gyro Sensitivity to **`16200`** with a **`1.0`** multiplier *(for Source Engine games, this matches JCAdvance `MouseSens = 100` / `3375px`)* and in-game gyro sensitivity to **`1.0`**.
-
-#### Per-Profile Controller Emulation:
-* Moved `EmulatedController` (`Xbox` / `DS4`) from `Config.ini` to `[SETTINGS]` inside individual profile `.ini` files *(loaded once at startup)*.
-
-  </details>
-
   <details>
   <summary><h3>Desktop Mode (PC Control)</h3></summary>
 
@@ -946,6 +922,30 @@ List of all available commands and aliases:<br>
 * **`KILL-EXE`** — Terminate any process defined in `[SETTINGS] KillExe = ...` in the background with an audio confirmation beep.
 
 </details>    
+
+<details>
+  <summary><h3>DualShock 4 Emulation (for Nintendo controllers)</h3></summary>
+
+**DualShock 4 DirectInput Emulation:** Creates a DirectInput Wireless Controller rather than XInput Xbox 360  for classic PC games like *F.E.A.R., or classic NFS series or for passing Joy-Con with gyro data support to STEAM/RPCS3. Full support for all buttons, axes, gyro data and vibration feedback.
+
+#### DS4 IMU Passthrough & Synthetic DS4 Gyro (`DS4GyroToSteam`):
+* Added full IMU passthrough (`DS4_REPORT_EX`) for Nintendo controllers emulating a DualShock 4, enabling native motion support in **Steam Input (SIAPI)**, **RPCS3 (SIXAXIS)**, and other DS4-compatible games/emulators *(combine with `Stick-as-Triggers` for analog triggers)*.
+* New profile setting `[SETTINGS] DS4GyroToSteam`:
+  * **`0` (Raw IMU Mode):** Sends unprocessed raw gyro and accelerometer data directly to Steam Input / RPCS3 (all motion tuning is handled on the Steam/emulator side). JCAdvance standard Gyro Mouse / Gyro Stick remains available.
+  * **`1` (Synthetic DS4 Gyro — JCAdvance-Managed):** Turns Steam Input into a 1:1 passthrough while keeping the entire JCAdvance pipeline active:
+    * All JCAdvance features work natively inside Steam Input games: **Planar Space**, **Ratchet Delay (`RatchetDelayTime`)**, **EMA Smoothing**, **Tightening**, **Parametric Gyro Acceleration**, **Action Layers + MUTE**, and stick **(Anti-)Deadzone / Linearity**.
+    * Uses **Gyro Mouse** profile parameters (`MouseSensX/Y`, `MouseSmooth`, linear acceleration). Standard Gyro Mouse/Stick output is automatically disabled to prevent double input.
+    * Injects a static `(0, +1g, 0)` gravity vector so Steam Input applies an identity transform with **zero double Gyro Space distortion**.
+* **Recommended Steam Input Setup (`DS4GyroToSteam = 1`):**
+  * Enable **PlayStation Controller Support** in Steam.
+  * Set all Steam gyro filters (Smoothing, Tightening, Acceleration, Deadzone) to `0` / Default and activation to **Always On**.
+  * Set Gyro Space to **Local Space → Yaw**.
+  * Set Steam Gyro Sensitivity to **`16200`** with a **`1.0`** multiplier *(for Source Engine games, this matches JCAdvance `MouseSens = 100` / `3375px`)* and in-game gyro sensitivity to **`1.0`**.
+
+#### Per-Profile Controller Emulation:
+* Moved `EmulatedController` (`Xbox` / `DS4`) from `Config.ini` to `[SETTINGS]` inside individual profile `.ini` files *(loaded once at startup)*.
+
+  </details>
 
 <details>
   <summary><h3>Other Features & Capabilities</h3></summary>
