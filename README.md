@@ -810,9 +810,10 @@ $$\text{Horizontal Dominance} \implies |rx| > |ry|$$
 
 Many games assign sprint to a button. JCAdvance can map this action to left stick deflection. In `Config.exe`, configure the deflection threshold (`AutoPressStickValue=90` for 90% travel) and operation mode:
 
-- **0**: Disabled.
+- **0**: Standart.
 - **1**: Triggers only within the forward 45° hemisphere.
 - **2**: Triggers on stick deflection in all 360° directions (convenient for classic engines like *Doom 3* / *dhewm3*).
+- **3**: MUTE - no analog input
 
 </details>
 
