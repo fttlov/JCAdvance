@@ -105,7 +105,8 @@
 #define LeftStickDefaultMode			0
 #define LeftStickPressOnceMode			1
 #define LeftStickAutoPressMode			2
-#define LeftStickMaxModes				2
+#define LeftStickMuteMode				3	//@145
+#define LeftStickMaxModes				3
 
 #define ScreenShotCustomKeyMode			0
 #define ScreenShotXboxGameBarMode		1
@@ -271,6 +272,7 @@ struct Button {	//Update for //@143
 	int LongKeyCode = 0;
 	bool isDown = false;    // Честное состояние: нажата клавиша в ОС или нет
 	bool IsPressed = false; // Для совместимости с Motion Wheel
+	ULONGLONG nextWheelTime = 0; // Таймер автоповтора для колеса мыши
 };
 
 //@134 Выносим трекер сюда, чтобы его видели все функции!
@@ -679,6 +681,7 @@ struct _AppStatus {
 	bool SplitJoycons = false;		//@118
 	float MeleeGForce = 3.0f;		//@119 Порог перегрузки для Melee жеста в G
 	bool EmulateDS4 = false;		//@120 Режим эмуляции DualShock 4 вместо Xbox 360
+	bool DS4GyroToSteam = false; //@146 Synthetic DS4 IMU (пайплайн JCAdvance -> DS4_REPORT_EX)
 	std::string DrivingCalibrationButtonName = "NONE";	//@121
 	int DrivingCalibrationButton = 0;	
 	bool StickAsTriggerEnabled = false;		//@122
@@ -1074,7 +1077,7 @@ inline bool IsExtendedKey(WORD vk) {
 }*/
 
 //@143 New KBM
-inline void MousePress(int MouseBtn, bool ButtonPressed, Button* ButtonState) {
+/*inline void MousePress(int MouseBtn, bool ButtonPressed, Button* ButtonState) {
 	if (ButtonPressed == ButtonState->isDown) return;
 	ButtonState->isDown = ButtonPressed;
 
@@ -1088,6 +1091,42 @@ inline void MousePress(int MouseBtn, bool ButtonPressed, Button* ButtonState) {
 		ButtonState->isDown = false; // Колесо мыши — импульсное событие
 		return;
 	}
+
+	if (flag) mouse_event(flag, 0, 0, 0, 0);
+}*/
+
+//@143 New KBM
+inline void MousePress(int MouseBtn, bool ButtonPressed, Button* ButtonState) {
+	if (MouseBtn == VK_MOUSE_WHEEL_UP || MouseBtn == VK_MOUSE_WHEEL_DOWN) {
+		DWORD delta = (MouseBtn == VK_MOUSE_WHEEL_UP) ? 120 : static_cast<DWORD>(-120);
+		if (ButtonPressed) {
+			ULONGLONG now = GetTickCount64();
+			if (!ButtonState->isDown) {
+				// 1-й шаг: мгновенный отклик + пауза 280 мс перед автоповтором
+				mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0);
+				ButtonState->isDown = true;
+				ButtonState->nextWheelTime = now + 280;
+			}
+			else if (now >= ButtonState->nextWheelTime) {
+				// Плавный автоповтор при удержании: каждые 85 мс (~12 шагов/сек)
+				mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0);
+				ButtonState->nextWheelTime = now + 85;
+			}
+		}
+		else {
+			ButtonState->isDown = false;
+			ButtonState->nextWheelTime = 0;
+		}
+		return;
+	}
+
+	if (ButtonPressed == ButtonState->isDown) return;
+	ButtonState->isDown = ButtonPressed;
+
+	DWORD flag = 0;
+	if (MouseBtn == VK_MOUSE_LEFT)        flag = ButtonPressed ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
+	else if (MouseBtn == VK_MOUSE_RIGHT)  flag = ButtonPressed ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP;
+	else if (MouseBtn == VK_MOUSE_MIDDLE) flag = ButtonPressed ? MOUSEEVENTF_MIDDLEDOWN : MOUSEEVENTF_MIDDLEUP;
 
 	if (flag) mouse_event(flag, 0, 0, 0, 0);
 }

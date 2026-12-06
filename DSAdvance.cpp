@@ -1,13 +1,15 @@
 ﻿// JCAdvance by fttlov - a fork of DSAdvance by r57zone
 // Advanced Xbox controller emulation for DualSense, DualShock 4, Pro Controller, Joy-Cons
 // https://github.com/fttlov/JCAdvance https://github.com/r57zone/DSAdvance
-// @xxx key codes https://github.com/fttlov/JCAdvance_test/blob/main/README.md
+// @012 key codes https://github.com/fttlov/JCAdvance_test/blob/main/README.md
 
 #include "DSAdvance.h"
 #include <atlstr.h>
-#include <dbt.h>					// Для констант вроде DBT_DEVNODES_CHANGED
-#include <mmsystem.h>				// Для PlaySound
-#pragma comment(lib, "winmm.lib")	// Линковка для PlaySound
+#include <chrono>
+#include <atomic>					//@092
+#include <dbt.h>					//Для констант вроде DBT_DEVNODES_CHANGED
+#include <mmsystem.h>				//Для PlaySound
+#pragma comment(lib, "winmm.lib")	//Линковка для PlaySound
 
 static bool g_isDesktopMode = false;	//@088 Desktop Mode
 static int g_savedGameProfileIndex = 0;
@@ -18,6 +20,15 @@ static int g_savedActionMode = GamepadDefaultMode; // Память режима 
 static HANDLE g_hMapRTSS = NULL;
 static LPBYTE g_pRTSS = NULL;
 static ULONGLONG g_lastRTSSRetry = 0;
+
+//@xxx 1. Хелпер активного профиля и трекер Hot-Reload (фиксы #3 и #4)
+static std::string g_CurrentProfilePath = "";
+static uint64_t g_LastProfileTime = 0;
+uint64_t GetFileModifiedTime(const std::string& filePath);
+
+inline std::string GetActiveProfileFile() {
+	return g_isDesktopMode ? "Desktop.ini" : XboxProfiles[XboxProfileIndex];
+}
 
 inline const char* GetJslDevName(int deviceIndex) {
 	if (deviceIndex == -1) return "None";
@@ -822,7 +833,7 @@ void GamepadSetState(AdvancedGamepad &Gamepad)
 				JoyConSimpleRumble(Gamepad.HidHandle2, false, rightLM, rightSM);
 		}
 	}
-	/*else if (Gamepad.ControllerType == NINTENDO_SWITCH_PRO) { // && !Gamepad.USBConnection
+	/*else if (Gamepad.ControllerType == NINTENDO_SWITCH_PRO) { // && !Gamepad.USBConnection	//old Nintendo rumble code
 		//printf("rumble\n");
 		//JslSetRumble(0, (unsigned int)Gamepad.OutState.LargeMotor * Gamepad.RumbleStrength / 100, (unsigned int)Gamepad.OutState.SmallMotor * Gamepad.RumbleStrength / 100);
 		if (Gamepad.RumbleStrength != 0) {
@@ -1107,8 +1118,56 @@ void ExternalPedalsArduinoRead()	//Old DSAdvance custom pedals code
 
 static std::mutex m;
 
+//@092
+struct LowBatTracker {
+	ULONGLONG lowSinceMs = 0;
+	ULONGLONG lastAlertMs = 0;
+	int alertCount = 0;
+	bool criticalAlerted = false;
+};
+static LowBatTracker g_lowBat1, g_lowBat2;
+static std::atomic<bool> g_lowBatAlertRunning(false);
+
+void TriggerLowBatteryAlert(bool isLeftHand, std::string devName, int batPct) {
+	if (g_lowBatAlertRunning.exchange(true)) return;
+
+	u8printf("\n[LOW BATTERY] %s: %d%%!", devName.c_str(), batPct);
+
+	std::thread([isLeftHand]() {
+		const DWORD freqs[3] = { 400, 350, 300 };
+
+		auto SetHandRumble = [isLeftHand](unsigned char strength) {
+			std::lock_guard<std::mutex> lock(m);
+			if (PrimaryGamepad.ControllerType == NINTENDO_JOYCONS && !PrimaryGamepad.USBConnection && PrimaryGamepad.RumbleStrength > 0) {
+				hid_device* h = isLeftHand ? PrimaryGamepad.HidHandle : PrimaryGamepad.HidHandle2;
+				if (h != NULL) {
+					JoyConSimpleRumble(h, isLeftHand, strength, strength);
+				}
+			}
+		};
+
+		for (int cycle = 0; cycle < 2; cycle++) {
+			for (int i = 0; i < 3; i++) {
+				SetHandRumble(140);
+				Beep(freqs[i], 200); // 200 мс звук синхронно с 200 мс вибрацией
+				SetHandRumble(0);
+				if (i < 2) Sleep(120); // Короткий перерыв между импульсами
+			}
+			if (cycle == 0) Sleep(1000); // 1 секунда паузы между двумя циклами
+		}
+
+		// Восстанавливаем текущее состояние игровой вибрации
+		{
+			std::lock_guard<std::mutex> lock(m);
+			GamepadSetState(PrimaryGamepad);
+		}
+		g_lowBatAlertRunning.store(false);
+	}).detach();
+}
+
+
 //@044 Функция-транслятор отчета Xbox 360 в полноценный аппаратный отчет DualShock 4
-void ConvertXusbToDs4(const XUSB_REPORT& x, DS4_REPORT& d, bool psPressed, bool touchPressed) {
+/*void ConvertXusbToDs4(const XUSB_REPORT& x, DS4_REPORT& d, bool psPressed, bool touchPressed) {
 	// 1. Конвертируем аналоговые стики из -32768..32767 в 0..255 (Y инвертируется для PS контроллеров)
 	d.bThumbLX = (BYTE)(((int)x.sThumbLX + 32768) / 256);
 	d.bThumbLY = (BYTE)(255 - (((int)x.sThumbLY + 32768) / 256));
@@ -1155,6 +1214,105 @@ void ConvertXusbToDs4(const XUSB_REPORT& x, DS4_REPORT& d, bool psPressed, bool 
 	d.bSpecial = 0;
 	if (psPressed)    d.bSpecial |= (1 << 0); // PS Button
 	if (touchPressed) d.bSpecial |= (1 << 1); // Touchpad Click
+}*/
+
+
+//@044 Update Функция-транслятор отчета Xbox 360 + сырого IMU из JSL в расширенный отчет DualShock 4
+static inline SHORT ClampToShort(float val) {
+	if (val > 32767.0f) return 32767;
+	if (val < -32768.0f) return -32768;
+	return static_cast<SHORT>(std::lround(val));
+}
+
+void ConvertXusbToDs4Ex(
+	const XUSB_REPORT& x,
+	const IMU_STATE& imu,
+	DS4_REPORT_EX& dEx,
+	bool psPressed,
+	bool touchPressed,
+	uint64_t elapsedUs,
+	bool verticalWandGrip = false
+) {
+	//@044 Update Ручная инициализация DS4_REPORT_EX вместо отсутствующего DS4_REPORT_EX_INIT
+	ZeroMemory(&dEx, sizeof(DS4_REPORT_EX));
+	auto& d = dEx.Report;
+
+	// Статус питания (0x1B = проводное подключение + полный заряд) и отсутствие касаний тачпада (0x80)
+	d.bBatteryLvlSpecial = 0x1B;
+	d.bBatteryLvl = 0xFF;
+	d.sCurrentTouch.bIsUpTrackingNum1 = 0x80;
+	d.sCurrentTouch.bIsUpTrackingNum2 = 0x80;
+	d.sPreviousTouch[0].bIsUpTrackingNum1 = 0x80;
+	d.sPreviousTouch[0].bIsUpTrackingNum2 = 0x80;
+	d.sPreviousTouch[1].bIsUpTrackingNum1 = 0x80;
+	d.sPreviousTouch[1].bIsUpTrackingNum2 = 0x80;
+
+	// 1. Конвертируем аналоговые стики из -32768..32767 в 0..255 (Y инвертируется для PS)
+	d.bThumbLX = (BYTE)(((int)x.sThumbLX + 32768) / 256);
+	d.bThumbLY = (BYTE)(255 - (((int)x.sThumbLY + 32768) / 256));
+	d.bThumbRX = (BYTE)(((int)x.sThumbRX + 32768) / 256);
+	d.bThumbRY = (BYTE)(255 - (((int)x.sThumbRY + 32768) / 256));
+
+	// 2. Копируем аналоговые триггеры
+	d.bTriggerL = x.bLeftTrigger;
+	d.bTriggerR = x.bRightTrigger;
+
+	// 3. Конвертируем крестовину DPAD (Hat Switch: 0-7, 8 - нейтраль)
+	BYTE dpad = 8;
+	bool up = (x.wButtons & XINPUT_GAMEPAD_DPAD_UP) != 0;
+	bool down = (x.wButtons & XINPUT_GAMEPAD_DPAD_DOWN) != 0;
+	bool left = (x.wButtons & XINPUT_GAMEPAD_DPAD_LEFT) != 0;
+	bool right = (x.wButtons & XINPUT_GAMEPAD_DPAD_RIGHT) != 0;
+
+	if (up && right) dpad = 1;
+	else if (down && right) dpad = 3;
+	else if (down && left) dpad = 5;
+	else if (up && left) dpad = 7;
+	else if (up) dpad = 0;
+	else if (right) dpad = 2;
+	else if (down) dpad = 4;
+	else if (left) dpad = 6;
+
+	d.wButtons = dpad;
+
+	// 4. Мапим основные кнопки
+	if (x.wButtons & XINPUT_GAMEPAD_X)              d.wButtons |= (1 << 4);  // Квадрат
+	if (x.wButtons & XINPUT_GAMEPAD_A)              d.wButtons |= (1 << 5);  // Крест
+	if (x.wButtons & XINPUT_GAMEPAD_B)              d.wButtons |= (1 << 6);  // Круг
+	if (x.wButtons & XINPUT_GAMEPAD_Y)              d.wButtons |= (1 << 7);  // Треугольник
+	if (x.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER)  d.wButtons |= (1 << 8);  // L1
+	if (x.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) d.wButtons |= (1 << 9);  // R1
+	if (x.wButtons & XINPUT_GAMEPAD_BACK)           d.wButtons |= (1 << 12); // Share
+	if (x.wButtons & XINPUT_GAMEPAD_START)          d.wButtons |= (1 << 13); // Options
+	if (x.wButtons & XINPUT_GAMEPAD_LEFT_THUMB)     d.wButtons |= (1 << 14); // L3
+	if (x.wButtons & XINPUT_GAMEPAD_RIGHT_THUMB)    d.wButtons |= (1 << 15); // R3
+
+	// 5. Специальные кнопки
+	d.bSpecial = 0;
+	if (psPressed)    d.bSpecial |= (1 << 0); // PS Button
+	if (touchPressed) d.bSpecial |= (1 << 1); // Touchpad Click
+
+	// 6. Ориентация и масштаб осей IMU (Gyro = 16 LSB/(deg/s), Accel = 8192 LSB/g)
+	float gx = imu.gyroX, gy = imu.gyroY, gz = imu.gyroZ;
+	float ax = imu.accelX, ay = imu.accelY, az = imu.accelZ;
+
+	if (verticalWandGrip) {
+		gy = -imu.gyroZ;
+		gz = imu.gyroY;
+		ay = -imu.accelZ;
+		az = imu.accelY;
+	}
+
+	d.wGyroX = ClampToShort(gx * 16.0f);
+	d.wGyroY = ClampToShort(gy * 16.0f);
+	d.wGyroZ = ClampToShort(gz * 16.0f);
+
+	d.wAccelX = ClampToShort(ax * 8192.0f);
+	d.wAccelY = ClampToShort(ay * 8192.0f);
+	d.wAccelZ = ClampToShort(az * 8192.0f);
+
+	// 7. Таймстамп DS4 (1 тик = 5.333 мкс -> 187.5 тиков/мс)
+	d.wTimestamp = static_cast<USHORT>(((elapsedUs * 3) / 16) & 0xFFFF);
 }
 
 // Приемник вибрации от игр для DualShock 4
@@ -1263,7 +1421,7 @@ void MouseMove(float x, float y) {
 	SendInput(1, &input, sizeof(input));
 }
 
-//@087 New KB+M
+//@087 Stick modes for new KB+M code
 void KMStickMode(AdvancedGamepad &Gamepad, bool StickIsLeft, float StickX, float StickY, int Mode, float deltaTime) {
 	float threshold = (Gamepad.KMEmu.StickValuePressKey > 0.05f) ? Gamepad.KMEmu.StickValuePressKey : 0.5f;
 
@@ -1342,29 +1500,41 @@ void KMStickMode(AdvancedGamepad &Gamepad, bool StickIsLeft, float StickX, float
 
 void LoadConfig() {	//@057 Realtime reading config (by modified file date) and applying (in main)
 	CIniReader IniFile("config.ini");
-	
-	//@005 Двухкнопочный Binding для переключения режимов + чтение из Config, юзается новый парсинг в .h + условия активации toggle-функций в main (buttons & mask) == mask. )
-
-	AppStatus.MeleeGForce = IniFile.ReadFloat("Motion", "MeleeGForce", 3.0f); //@043
-	AppStatus.GyroFromLeft = IniFile.ReadBoolean("Motion", "GyroFromLeft", false);		//@024 Gyro left hand
 
 	PrimaryGamepad.Motion.Tightening = IniFile.ReadFloat("Motion", "Tightening", 2.0f); //@030
 	PrimaryGamepad.Motion.RatchetDelayTime = IniFile.ReadFloat("Motion", "RatchetDelayTime", 150.0f);	//@058 Clutch Smoothing
 	PrimaryGamepad.Motion.MotionWheelButtonsDeadZone = IniFile.ReadFloat("Motion", "MotionWheelButtonsDeadZone", 12.0f);
-	
-	//@067 Считаем готовые альфы при загрузке конфига:
-	PrimaryGamepad.Motion.CachedMouseAlpha = (PrimaryGamepad.Motion.MouseSmooth > 0.0f) ? powf(PrimaryGamepad.Motion.MouseSmooth, AppStatus.FrameTime / 0.015f) : 0.0f;
-	PrimaryGamepad.Motion.CachedJoyAlpha = (PrimaryGamepad.Motion.JoySmooth > 0.0f) ? powf(PrimaryGamepad.Motion.JoySmooth, AppStatus.FrameTime / 0.015f) : 0.0f;
 
-	AppStatus.OsdType = IniFile.ReadInteger("SETTINGS", "OsdType", 0); //@075
-	AppStatus.OsdPosX = IniFile.ReadInteger("SETTINGS", "OsdPosX", 20);
-	AppStatus.OsdPosY = IniFile.ReadInteger("SETTINGS", "OsdPosY", 20);
+	AppStatus.MeleeGForce = IniFile.ReadFloat("Motion", "MeleeGForce", 3.0f); //@043
+	AppStatus.GyroFromLeft = IniFile.ReadBoolean("Motion", "GyroFromLeft", false);		//@024 Gyro left hand
 
 	AppStatus.SplitJoycons = IniFile.ReadBoolean("Gamepad", "SplitJoycons", false);	//@040 Joy-con split Mode
 	PrimaryGamepad.Sticks.InvertLeftXY = IniFile.ReadBoolean("Gamepad", "InvertLeftStickXY", false);	//@041
 	PrimaryGamepad.Sticks.InvertRightXY = IniFile.ReadBoolean("Gamepad", "InvertRightStickXY", false);
 
 	PrimaryGamepad.RumbleStrength = IniFile.ReadInteger("Gamepad", "RumbleStrength", 100);
+
+	AppStatus.LongPressTimeOut = IniFile.ReadInteger("Gamepad", "LongPressTimeOut", 300); //@071
+	
+	AppStatus.JoyconChangeModesWithButton = SonyNintendoKeyNameToJoyShockKeyCode(IniFile.ReadString("Gamepad", "JoyconChangeModesWithButton", "NONE"));
+	AppStatus.JoyconRumbleMerge = IniFile.ReadBoolean("Gamepad", "JoyconRumbleMerge", false);
+
+	AppStatus.HotKeys.ResetKeyName = IniFile.ReadString("SETTINGS", "ResetKey", "PAUSE");
+	AppStatus.HotKeys.ResetKey = KeyNameToKeyCode(AppStatus.HotKeys.ResetKeyName);
+	AppStatus.HotKeys.OSDKey = KeyNameToKeyCode(IniFile.ReadString("SETTINGS", "OSDKey", "NONE"));		//@060
+	AppStatus.HotKeys.GyroCalibrateKeyName = IniFile.ReadString("SETTINGS", "GyroCalibrateKey", "NONE");	//@050	keyboad
+	AppStatus.HotKeys.GyroCalibrateKey = KeyNameToKeyCode(AppStatus.HotKeys.GyroCalibrateKeyName);
+	AppStatus.GyroCalibrateButtonName = IniFile.ReadString("SETTINGS", "GyroCalibrateButton", "NONE");				//@050 gamepad
+	AppStatus.GyroCalibrateButton = SonyNintendoKeyNameToJoyShockKeyCode(AppStatus.GyroCalibrateButtonName);
+	AppStatus.HotKeys.AccelCalibrateKeyName = IniFile.ReadString("SETTINGS", "AccelCalibrateKey", "NONE");	//@063
+	AppStatus.HotKeys.AccelCalibrateKey = KeyNameToKeyCode(AppStatus.HotKeys.AccelCalibrateKeyName);
+
+	AppStatus.OsdType = IniFile.ReadInteger("SETTINGS", "OsdType", 0); //@075
+	AppStatus.OsdPosX = IniFile.ReadInteger("SETTINGS", "OsdPosX", 20);
+	AppStatus.OsdPosY = IniFile.ReadInteger("SETTINGS", "OsdPosY", 20);
+
+	AppStatus.ChangeModesWithClick = IniFile.ReadBoolean("Gamepad", "ChangeModesWithClick", true);
+	AppStatus.ChangeModesWithoutAreas = IniFile.ReadBoolean("Gamepad", "ChangeModesWithoutAreas", false);
 
 	PrimaryGamepad.TouchSticksOn = IniFile.ReadBoolean("Gamepad", "TouchSticksOn", false);
 	PrimaryGamepad.TouchSticks.LeftX = IniFile.ReadFloat("Gamepad", "TouchLeftStickSensX", 5.0f);
@@ -1375,12 +1545,21 @@ void LoadConfig() {	//@057 Realtime reading config (by modified file date) and a
 	PrimaryGamepad.DefaultLEDBrightness = std::clamp((int)(255 - IniFile.ReadInteger("Gamepad", "DefaultBrightness", 100) * 2.55), 0, 255);
 	PrimaryGamepad.OutState.LEDBrightness = PrimaryGamepad.DefaultLEDBrightness;
 
-	AppStatus.LongPressTimeOut = IniFile.ReadInteger("Gamepad", "LongPressTimeOut", 300); //@071
 	AppStatus.LockedChangeBrightness = IniFile.ReadBoolean("Gamepad", "LockChangeBrightness", false);
-	AppStatus.ChangeModesWithClick = IniFile.ReadBoolean("Gamepad", "ChangeModesWithClick", true);
-	AppStatus.ChangeModesWithoutAreas = IniFile.ReadBoolean("Gamepad", "ChangeModesWithoutAreas", false);
-	AppStatus.JoyconChangeModesWithButton = SonyNintendoKeyNameToJoyShockKeyCode(IniFile.ReadString("Gamepad", "JoyconChangeModesWithButton", "NONE"));
-	AppStatus.JoyconRumbleMerge = IniFile.ReadBoolean("Gamepad", "JoyconRumbleMerge", false);
+	AppStatus.ShowBatteryStatusOnLightBar = IniFile.ReadBoolean("Gamepad", "ShowBatteryStatusOnLightBar", true);	
+
+	PrimaryGamepad.DefaultModeColor = WebColorToRGB(IniFile.ReadString("Gamepad", "DefaultModeColor", "0000ff"));
+	PrimaryGamepad.OutState.LEDColor = PrimaryGamepad.DefaultModeColor;
+	PrimaryGamepad.DrivingModeColor = WebColorToRGB(IniFile.ReadString("Gamepad", "DrivingModeColor", "ff0000"));
+	PrimaryGamepad.AimingModeColor = WebColorToRGB(IniFile.ReadString("Gamepad", "AimingModeColor", "00ff00"));
+	PrimaryGamepad.AimingModeL2Color = WebColorToRGB(IniFile.ReadString("Gamepad", "AimingModeL2Color", "00ffff"));
+	PrimaryGamepad.DesktopModeColor = WebColorToRGB(IniFile.ReadString("Gamepad", "DesktopModeColor", "ff00ff"));
+	PrimaryGamepad.TouchSticksModeColor = WebColorToRGB(IniFile.ReadString("Gamepad", "TouchSticksModeColor", "ff00ff"));
+
+	PrimaryGamepad.KMEmu.StickValuePressKey = IniFile.ReadFloat("KEYBOARD-MOUSE", "StickValuePressKey", 0.2f);
+	PrimaryGamepad.KMEmu.TriggerValuePressKey = IniFile.ReadFloat("KEYBOARD-MOUSE", "TriggerValuePressKey", 0.2f);
+	PrimaryGamepad.KMEmu.JoySensX = IniFile.ReadFloat("KEYBOARD-MOUSE", "JoySensX", 15.0f);
+	PrimaryGamepad.KMEmu.JoySensY = IniFile.ReadFloat("KEYBOARD-MOUSE", "JoySensY", 15.0f);
 
 	SecondaryGamepad.Sticks.DeadZoneLeftX = IniFile.ReadFloat("SecondaryGamepad", "DeadZoneLeftStickX", 0) * 0.01f;	//@010
 	SecondaryGamepad.Sticks.DeadZoneLeftX = IniFile.ReadFloat("SecondaryGamepad", "DeadZoneLeftStickX", 0) * 0.01f;
@@ -1404,7 +1583,6 @@ void LoadConfig() {	//@057 Realtime reading config (by modified file date) and a
 	SecondaryGamepad.OutState.LEDColor = SecondaryGamepad.DefaultModeColor;
 
 	// External pedals
-	AppStatus.ExternalPedalsMode = IniFile.ReadInteger("ExternalPedals", "DefaultMode", 0);
 	AppStatus.ExternalPedalsXboxModePedal1 = SonyNintendoKeyNameToJoyShockKeyCode(IniFile.ReadString("ExternalPedals", "AimingPedal1", "NONE"));
 	AppStatus.ExternalPedalsXboxModePedal1Analog = (AppStatus.ExternalPedalsXboxModePedal1 == JSMASK_ZL) || (AppStatus.ExternalPedalsXboxModePedal1 == JSMASK_ZR);
 	AppStatus.ExternalPedalsXboxModePedal2 = SonyNintendoKeyNameToJoyShockKeyCode(IniFile.ReadString("ExternalPedals", "AimingPedal2", "NONE"));
@@ -1419,12 +1597,36 @@ void LoadConfig() {	//@057 Realtime reading config (by modified file date) and a
 	std::string p2AxisName = IniFile.ReadString("ExternalPedals", "Pedal2Axis", "U");
 	AppStatus.Pedal1Axis = ParseAxisName(p1AxisName);	//@034
 	AppStatus.Pedal2Axis = ParseAxisName(p2AxisName);
-	// Читаем имя устройства (если не задано, по умолчанию будет "AUTO")
-	AppStatus.ExternalPedalsDeviceName = IniFile.ReadString("ExternalPedals", "DeviceName", "AUTO");	//@034
+
+	g_KillProcessName = IniFile.ReadString("SETTINGS", "KillProcessName", "");					//@066
+	g_KillProcessHotkey = KeyNameToKeyCode(IniFile.ReadString("SETTINGS", "KillHotkey", "NONE"));
+
+	g_MaxStillnessError = IniFile.ReadFloat("JOYCONS", "MaxStillnessError", 2.0f);	//@062
+	g_MinStillnessCollectionTime = IniFile.ReadFloat("JOYCONS", "MinStillnessCollectionTime", 0.5f);
+	g_MinStillnessCorrectionTime = IniFile.ReadFloat("JOYCONS", "MinStillnessCorrectionTime", 2.0f);
+	g_StillnessCalibrationEaseInTime = IniFile.ReadFloat("JOYCONS", "StillnessCalibrationEaseInTime", 3.0f);
+
+	if (PrimaryGamepad.DeviceIndex != -1) JslSetStillnessSettings(PrimaryGamepad.DeviceIndex, g_MaxStillnessError, g_MinStillnessCollectionTime, g_MinStillnessCorrectionTime, g_StillnessCalibrationEaseInTime);
+	if (PrimaryGamepad.DeviceIndex2 != -1) JslSetStillnessSettings(PrimaryGamepad.DeviceIndex2, g_MaxStillnessError, g_MinStillnessCollectionTime, g_MinStillnessCorrectionTime, g_StillnessCalibrationEaseInTime);
+	if (SecondaryGamepad.DeviceIndex != -1) JslSetStillnessSettings(SecondaryGamepad.DeviceIndex, g_MaxStillnessError, g_MinStillnessCollectionTime, g_MinStillnessCorrectionTime, g_StillnessCalibrationEaseInTime);
+	if (SecondaryGamepad.DeviceIndex2 != -1) JslSetStillnessSettings(SecondaryGamepad.DeviceIndex2, g_MaxStillnessError, g_MinStillnessCollectionTime, g_MinStillnessCorrectionTime, g_StillnessCalibrationEaseInTime);
+
+	g_GravityShakinessMin = IniFile.ReadFloat("JOYCONS", "GravityShakinessMin", 0.01f);
+	g_GravityShakinessMax = IniFile.ReadFloat("JOYCONS", "GravityShakinessMax", 0.4f);
+	g_GravityStillSpeed = IniFile.ReadFloat("JOYCONS", "GravityStillSpeed", 1.0f);
+	g_GravityShakySpeed = IniFile.ReadFloat("JOYCONS", "GravityShakySpeed", 0.1f);
+
+	if (PrimaryGamepad.DeviceIndex != -1) JslSetGravitySettings(PrimaryGamepad.DeviceIndex, g_GravityShakinessMin, g_GravityShakinessMax, g_GravityStillSpeed, g_GravityShakySpeed);
+	if (PrimaryGamepad.DeviceIndex2 != -1) JslSetGravitySettings(PrimaryGamepad.DeviceIndex2, g_GravityShakinessMin, g_GravityShakinessMax, g_GravityStillSpeed, g_GravityShakySpeed);
+	if (SecondaryGamepad.DeviceIndex != -1) JslSetGravitySettings(SecondaryGamepad.DeviceIndex, g_GravityShakinessMin, g_GravityShakinessMax, g_GravityStillSpeed, g_GravityShakySpeed);
+	if (SecondaryGamepad.DeviceIndex2 != -1) JslSetGravitySettings(SecondaryGamepad.DeviceIndex2, g_GravityShakinessMin, g_GravityShakinessMax, g_GravityStillSpeed, g_GravityShakySpeed);
 }
 
 void LoadXboxProfile(std::string ProfileFile) {
-	CIniReader IniFile("XboxProfiles\\" + ProfileFile);
+	//CIniReader IniFile("XboxProfiles\\" + ProfileFile);
+	g_CurrentProfilePath = "XboxProfiles\\" + ProfileFile;	//@xxx 3. синхронизация Hot-Reload в LoadXboxProfile (фиксы #1 и #3)
+	g_LastProfileTime = GetFileModifiedTime(g_CurrentProfilePath);
+	CIniReader IniFile(g_CurrentProfilePath);
 
 	//Reading settings from XboxProfile\*.ini
 	PrimaryGamepad.Motion.SensX = IniFile.ReadFloat("SETTINGS", "MouseSensX", 100) * 0.009f;		//@046
@@ -1435,6 +1637,9 @@ void LoadXboxProfile(std::string ProfileFile) {
 	PrimaryGamepad.Motion.JoySensAvg = (PrimaryGamepad.Motion.JoySensX + PrimaryGamepad.Motion.JoySensY) * 0.5f;
 	PrimaryGamepad.Motion.MouseSmooth = ClampFloat(IniFile.ReadFloat("SETTINGS", "MouseSmooth", 0), 0, 99) * 0.01f; //@029 EMA Filter
 	PrimaryGamepad.Motion.JoySmooth = ClampFloat(IniFile.ReadFloat("SETTINGS", "JoySmooth", 0), 0, 99) * 0.01f;
+	//@067 Считаем готовые альфы при загрузке конфига:
+	PrimaryGamepad.Motion.CachedMouseAlpha = (PrimaryGamepad.Motion.MouseSmooth > 0.0f) ? powf(PrimaryGamepad.Motion.MouseSmooth, AppStatus.FrameTime / 0.015f) : 0.0f;
+	PrimaryGamepad.Motion.CachedJoyAlpha = (PrimaryGamepad.Motion.JoySmooth > 0.0f) ? powf(PrimaryGamepad.Motion.JoySmooth, AppStatus.FrameTime / 0.015f) : 0.0f;
 	//PrimaryGamepad.Motion.GyroApplyLinearity = IniFile.ReadBoolean("SETTINGS", "GyroApplyLinearity", true);	//@065
 	PrimaryGamepad.Motion.GyroApplyAntiDeadZone = IniFile.ReadBoolean("SETTINGS", "GyroApplyAntiDeadZone", false);
 	PrimaryGamepad.Motion.GyroAccelStart = IniFile.ReadFloat("SETTINGS", "GyroAccelStart", 50.0f);
@@ -1521,10 +1726,13 @@ void LoadXboxProfile(std::string ProfileFile) {
 		}
 	}
 	
+	AppStatus.DS4GyroToSteam = IniFile.ReadBoolean("SETTINGS", "DS4GyroToSteam", false);	//@091
+
 	CurrentXboxProfile.SwapSticksAxis = IniFile.ReadBoolean("SETTINGS", "SWAP-STICKS", false);
 	CurrentXboxProfile.SwapTriggers = IniFile.ReadBoolean("SETTINGS", "SWAP-TRIGGERS", false);
 
-	AppStatus.LeftStickMode = std::clamp(IniFile.ReadInteger("SETTINGS", "LeftStickMode", 0), 0, 2);
+	//AppStatus.LeftStickMode = std::clamp(IniFile.ReadInteger("SETTINGS", "LeftStickMode", 0), 0, 2);
+	AppStatus.LeftStickMode = std::clamp(IniFile.ReadInteger("SETTINGS", "LeftStickMode", 0), 0, LeftStickMaxModes); //@090 add mode 3 "MUTE" to disable analog input
 	PrimaryGamepad.AutoPressStickValue = IniFile.ReadFloat("SETTINGS", "AutoPressStickValue", 99) * 0.01f;
 	CurrentXboxProfile.AutoSprintButton = XboxKeyNameToXboxKeyCode(IniFile.ReadString("XBOX", "AutoSprintButton", "LS"));
 
@@ -1557,7 +1765,6 @@ void LoadXboxProfile(std::string ProfileFile) {
 			break;
 		}
 	}
-
 
 	//@031 + @071 fix Нужно для GUI Config и двух button Lyaouts. "_MISSING_" помогает отличить отсутствие ключа от явного "NONE"
 	//УНИВЕРСАЛЬНОЕ ЯДРО ПАРСЕРА Читает сырую строку с учетом контроллера (allowFallback = false строго для _LONG)
@@ -1710,7 +1917,7 @@ void LoadXboxProfile(std::string ProfileFile) {
 
 void DefaultMainText() {
 	if (AppStatus.ControllerCount < 1) { //@025 New menu Layer0 
-		u8printf(T("Layer0_Connect", "\n Connect Joy-con(s), Pro controller, DualShock 4, DualSense or Press \"ALT + Esc\" to Exit.").c_str());
+		u8printf(T("Layer0_Connect", "\n Connect Joy-con(s), Pro controller, DualShock 4, DualSense or press \"ALT + Esc\" to Exit.").c_str());
 		return;
 	}
 
@@ -1808,7 +2015,7 @@ void DefaultMainText() {
 			u8printf(T("Layer1_Mode_Stick", "\n Emulation Mode: \033[36mGyro Stick\033[0m").c_str());
 		u8printf(T("Layer1_Mode_Switch", ". Press \"\033[1m%s\033[0m\" or \"\033[1mALT + A\033[0m\" to switch\n").c_str(), AppStatus.AimingModeToggleButtonName.c_str());
 
-		u8printf(T("Layer1_Move_Button", "\n Control Button: hold \"\033[93m%s\033[0m\" %s. Press \"\033[1m%s\033[0m\" or \"\033[1mALT + F\033[0m\"\ to change behavior\n").c_str(),
+		u8printf(T("Layer1_Move_Button", "\n Control Button: hold \"\033[93m%s\033[0m\" %s. Press \"\033[1m%s\033[0m\" or \"\033[1mALT + F\033[0m\" to change behavior\n").c_str(),
 			AppStatus.AimingButtonName.c_str(),
 			AppStatus.AimingByPressingMode ?
 			T("Layer1_START_MOVE", "to \033[4maim\033[0m").c_str() :
@@ -1827,7 +2034,7 @@ void DefaultMainText() {
 			u8printf(T("Layer1_ProfileDesktop", "\n Profile: \"\033[33;1mDESKTOP MODE\033[0m\". Press \"\033[1mHome/PS + Left/Right\033[0m\" or \"\033[1mALT + Left/Right\033[0m\" to exit\n").c_str());
 		}
 		else {
-			u8printf(T("Layer1_Profile", "\n Profile: \"\033[1m%s\033[0m\". Press \"\033[1mHome/PS + Up/Down\033[0m\" to switch | Desktop Mode: press \"\033[1mHome/PS + Left/Right\033[0m\"\n").c_str(),
+			u8printf(T("Layer1_Profile", "\n Profile: \"\033[1m%s\033[0m\". Press \"\033[1mHome/PS + Up/Down\033[0m\" to switch | Desktop Mode (on/off): press \"\033[1mHome/PS + Left/Right\033[0m\"\n").c_str(),
 				XboxProfiles[XboxProfileIndex].substr(0, XboxProfiles[XboxProfileIndex].size() - 4).c_str());
 		}
 		u8printf(T("Layer1_StickAsTrigger", "\n Right Stick modes: press \"\033[1m%s\033[0m\" or \"\033[1mALT + D\033[0m\" to switch\n").c_str(), AppStatus.RightStickModeButtonName.c_str());
@@ -1888,7 +2095,8 @@ void SwapGamepads()
 	MainTextUpdate();
 
 	ReleaseAllKbmKeys(PrimaryGamepad);	//@087
-	LoadXboxProfile(XboxProfiles[XboxProfileIndex]);	//@069 Перезагружаем профиль кнопок теперь, когда ControllerType точно известен!
+	//LoadXboxProfile(XboxProfiles[XboxProfileIndex]);	//@069 Перезагружаем профиль кнопок теперь, когда ControllerType точно известен!
+	LoadXboxProfile(GetActiveProfileFile()); //@xxx 4. Сохранение Desktop Mode при свапе и переподключении геймпадов (фикс #4)
 }
 
 void OpenGamepadByJSL(AdvancedGamepad &Gamepad) {	//@021 RumbleFix3 - брать точный системный путь устройства из JoyShockLibrary
@@ -2167,6 +2375,9 @@ void RefreshDevices() {
 	SecondaryGamepad.Motion.AngleInitialized = false;
 	SecondaryGamepad.Motion.PitchAngleInitialized = false;
 
+	g_lowBat1 = {};	//@092
+	g_lowBat2 = {};
+
 	PrimaryGamepad.Motion.IsManualCalibrated = false;	//@050 Сбрасываем флаг калибровки
 	SecondaryGamepad.Motion.IsManualCalibrated = false;
 
@@ -2185,7 +2396,8 @@ void RefreshDevices() {
 	if (SecondaryGamepad.DeviceIndex != -1) JslSetGravitySettings(SecondaryGamepad.DeviceIndex, g_GravityShakinessMin, g_GravityShakinessMax, g_GravityStillSpeed, g_GravityShakySpeed);
 	if (SecondaryGamepad.DeviceIndex2 != -1) JslSetGravitySettings(SecondaryGamepad.DeviceIndex2, g_GravityShakinessMin, g_GravityShakinessMax, g_GravityStillSpeed, g_GravityShakySpeed);
 
-	LoadXboxProfile(XboxProfiles[XboxProfileIndex]); //@069 Перезагружаем профиль кнопок теперь, когда ControllerType точно известен!
+	//LoadXboxProfile(XboxProfiles[XboxProfileIndex]); //@069 Перезагружаем профиль кнопок теперь, когда ControllerType точно известен!
+	LoadXboxProfile(GetActiveProfileFile());	//@xxx 4. Сохранение Desktop Mode при свапе и переподключении геймпадов (фикс #4)
 	AppStatus.LastControllersSignature = GetActiveControllersSignature(); //@068
 
 	//system("pause"); // ВРЕМЕННЫЙ ДЕБАГ "Для продолжения нажмите любую клавишу . . ." 
@@ -2230,7 +2442,7 @@ uint64_t GetFileModifiedTime(const std::string& filePath) {
 
 int main(int argc, char **argv)
 {
-	SetConsoleTitle("JCAdvance 4.3");
+	SetConsoleTitle("JCAdvance 4.4");
 	WindowToCenter();
 
 	SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE); //@075
@@ -2263,43 +2475,6 @@ int main(int argc, char **argv)
 		AppStatus.LangFile = "english";
 	}
 
-	AppStatus.HotKeys.ResetKeyName = IniFile.ReadString("SETTINGS", "ResetKey", "PAUSE");
-	AppStatus.HotKeys.ResetKey = KeyNameToKeyCode(AppStatus.HotKeys.ResetKeyName);
-	AppStatus.HotKeys.OSDKey = KeyNameToKeyCode(IniFile.ReadString("SETTINGS", "OSDKey", "NONE"));		//@060
-	AppStatus.HotKeys.GyroCalibrateKeyName = IniFile.ReadString("SETTINGS", "GyroCalibrateKey", "NONE");	//@050	keyboad
-	AppStatus.HotKeys.GyroCalibrateKey = KeyNameToKeyCode(AppStatus.HotKeys.GyroCalibrateKeyName);
-	AppStatus.GyroCalibrateButtonName = IniFile.ReadString("SETTINGS", "GyroCalibrateButton", "NONE");				//@050 gamepad
-	AppStatus.GyroCalibrateButton = SonyNintendoKeyNameToJoyShockKeyCode(AppStatus.GyroCalibrateButtonName);
-	AppStatus.HotKeys.AccelCalibrateKeyName = IniFile.ReadString("SETTINGS", "AccelCalibrateKey", "NONE");	//@063
-	AppStatus.HotKeys.AccelCalibrateKey = KeyNameToKeyCode(AppStatus.HotKeys.AccelCalibrateKeyName);
-
-	AppStatus.AutoCalibrationEnabled = IniFile.ReadBoolean("SETTINGS", "AutoCalibrationEnabled", true);	//@050
-	AppStatus.BackgroundCalibSound = IniFile.ReadBoolean("SETTINGS", "BackgroundCalibSound", false);
-
-	g_KillProcessName = IniFile.ReadString("SETTINGS", "KillProcessName", "");					//@066
-	g_KillProcessHotkey = KeyNameToKeyCode(IniFile.ReadString("SETTINGS", "KillHotkey", "NONE"));
-
-	g_MaxStillnessError = IniFile.ReadFloat("JOYCONS", "MaxStillnessError", 2.0f);	//@062
-	g_MinStillnessCollectionTime = IniFile.ReadFloat("JOYCONS", "MinStillnessCollectionTime", 0.5f);
-	g_MinStillnessCorrectionTime = IniFile.ReadFloat("JOYCONS", "MinStillnessCorrectionTime", 2.0f);
-	g_StillnessCalibrationEaseInTime = IniFile.ReadFloat("JOYCONS", "StillnessCalibrationEaseInTime", 3.0f);
-
-	if (PrimaryGamepad.DeviceIndex != -1) JslSetStillnessSettings(PrimaryGamepad.DeviceIndex, g_MaxStillnessError, g_MinStillnessCollectionTime, g_MinStillnessCorrectionTime, g_StillnessCalibrationEaseInTime);
-	if (PrimaryGamepad.DeviceIndex2 != -1) JslSetStillnessSettings(PrimaryGamepad.DeviceIndex2, g_MaxStillnessError, g_MinStillnessCollectionTime, g_MinStillnessCorrectionTime, g_StillnessCalibrationEaseInTime);
-	if (SecondaryGamepad.DeviceIndex != -1) JslSetStillnessSettings(SecondaryGamepad.DeviceIndex, g_MaxStillnessError, g_MinStillnessCollectionTime, g_MinStillnessCorrectionTime, g_StillnessCalibrationEaseInTime);
-	if (SecondaryGamepad.DeviceIndex2 != -1) JslSetStillnessSettings(SecondaryGamepad.DeviceIndex2, g_MaxStillnessError, g_MinStillnessCollectionTime, g_MinStillnessCorrectionTime, g_StillnessCalibrationEaseInTime);
-
-	g_GravityShakinessMin = IniFile.ReadFloat("JOYCONS", "GravityShakinessMin", 0.01f);
-	g_GravityShakinessMax = IniFile.ReadFloat("JOYCONS", "GravityShakinessMax", 0.4f);
-	g_GravityStillSpeed = IniFile.ReadFloat("JOYCONS", "GravityStillSpeed", 1.0f);
-	g_GravityShakySpeed = IniFile.ReadFloat("JOYCONS", "GravityShakySpeed", 0.1f);
-
-	if (PrimaryGamepad.DeviceIndex != -1) JslSetGravitySettings(PrimaryGamepad.DeviceIndex, g_GravityShakinessMin, g_GravityShakinessMax, g_GravityStillSpeed, g_GravityShakySpeed);
-	if (PrimaryGamepad.DeviceIndex2 != -1) JslSetGravitySettings(PrimaryGamepad.DeviceIndex2, g_GravityShakinessMin, g_GravityShakinessMax, g_GravityStillSpeed, g_GravityShakySpeed);
-	if (SecondaryGamepad.DeviceIndex != -1) JslSetGravitySettings(SecondaryGamepad.DeviceIndex, g_GravityShakinessMin, g_GravityShakinessMax, g_GravityStillSpeed, g_GravityShakySpeed);
-	if (SecondaryGamepad.DeviceIndex2 != -1) JslSetGravitySettings(SecondaryGamepad.DeviceIndex2, g_GravityShakinessMin, g_GravityShakinessMax, g_GravityStillSpeed, g_GravityShakySpeed);
-
-	AppStatus.ShowBatteryStatusOnLightBar = IniFile.ReadBoolean("Gamepad", "ShowBatteryStatusOnLightBar", true);
 	AppStatus.SleepTimeOut = IniFile.ReadInteger("SETTINGS", "SleepTimeOut", 4);
 	timeBeginPeriod(1);
 	AppStatus.SkipPollTimeOut = SkipPollTimeOutMS / AppStatus.SleepTimeOut;
@@ -2308,18 +2483,8 @@ int main(int argc, char **argv)
 	AppStatus.FrameTime = AppStatus.SleepTimeOut / 1000.0f;
 	AppStatus.GyroSpace = IniFile.ReadInteger("Motion", "GyroSpace", 1);	//@032
 
-	PrimaryGamepad.DefaultModeColor = WebColorToRGB(IniFile.ReadString("Gamepad", "DefaultModeColor", "0000ff"));
-	PrimaryGamepad.OutState.LEDColor = PrimaryGamepad.DefaultModeColor;
-	PrimaryGamepad.DrivingModeColor = WebColorToRGB(IniFile.ReadString("Gamepad", "DrivingModeColor", "ff0000"));
-	PrimaryGamepad.AimingModeColor = WebColorToRGB(IniFile.ReadString("Gamepad", "AimingModeColor", "00ff00"));
-	PrimaryGamepad.AimingModeL2Color = WebColorToRGB(IniFile.ReadString("Gamepad", "AimingModeL2Color", "00ffff"));
-	PrimaryGamepad.DesktopModeColor = WebColorToRGB(IniFile.ReadString("Gamepad", "DesktopModeColor", "ff00ff"));
-	PrimaryGamepad.TouchSticksModeColor = WebColorToRGB(IniFile.ReadString("Gamepad", "TouchSticksModeColor", "ff00ff"));
-
-	PrimaryGamepad.KMEmu.StickValuePressKey = IniFile.ReadFloat("KEYBOARD-MOUSE", "StickValuePressKey", 0.2f);
-	PrimaryGamepad.KMEmu.TriggerValuePressKey = IniFile.ReadFloat("KEYBOARD-MOUSE", "TriggerValuePressKey", 0.2f);
-	PrimaryGamepad.KMEmu.JoySensX = IniFile.ReadFloat("KEYBOARD-MOUSE", "JoySensX", 15.0f);
-	PrimaryGamepad.KMEmu.JoySensY = IniFile.ReadFloat("KEYBOARD-MOUSE", "JoySensY", 15.0f);
+	AppStatus.AutoCalibrationEnabled = IniFile.ReadBoolean("SETTINGS", "AutoCalibrationEnabled", true);	//@050
+	AppStatus.BackgroundCalibSound = IniFile.ReadBoolean("SETTINGS", "BackgroundCalibSound", false);
 
 	AppStatus.MicCustomKeyName = IniFile.ReadString("Gamepad", "MicCustomKey", "NONE");
 	AppStatus.MicCustomKey = KeyNameToKeyCode(AppStatus.MicCustomKeyName);
@@ -2335,12 +2500,12 @@ int main(int argc, char **argv)
 		AppStatus.SecondaryGamepadEnabled = true;
 	}
 
-	//@044 Считываем тип эмулируемого геймпада (Xbox или DS4)
-	std::string controllerType = IniFile.ReadString("Gamepad", "EmulatedController", "Xbox");
-	AppStatus.EmulateDS4 = (controllerType == "DS4" || controllerType == "ds4");
-
 	AppStatus.ExternalPedalsDInputSearch = IniFile.ReadBoolean("ExternalPedals", "DInput", false);
+	// Читаем имя устройства (если не задано, по умолчанию будет "AUTO")
+	AppStatus.ExternalPedalsDeviceName = IniFile.ReadString("ExternalPedals", "DeviceName", "AUTO");	//@034
+
 	AppStatus.ExternalPedalsCOMPort = IniFile.ReadInteger("ExternalPedals", "COMPort", 0);
+	AppStatus.ExternalPedalsMode = IniFile.ReadInteger("ExternalPedals", "DefaultMode", 0);
 
 	if (AppStatus.ExternalPedalsDInputSearch) { // Dinput in priority
 		//ExternalPedalsDInputSearch();			//	//@034 - нахера 3й раз [Pedals Search] Scanning DirectInput devices ?
@@ -2381,7 +2546,7 @@ int main(int argc, char **argv)
 	// Search keyboard and mouse profiles
 	WIN32_FIND_DATA ffd;
 	HANDLE hFind = INVALID_HANDLE_VALUE;
-	/*Find = FindFirstFile("KMProfiles\\*.ini", &ffd);		//@056KMProfiles больше не юзаем
+	/*Find = FindFirstFile("KMProfiles\\*.ini", &ffd);		//@056 KMProfiles больше не юзаем
 	KMProfiles.push_back("Desktop.ini");
 	KMProfiles.push_back("FPS.ini");
 	if (hFind != INVALID_HANDLE_VALUE) {
@@ -2407,15 +2572,43 @@ int main(int argc, char **argv)
 
 	//@036 for Profiles tab in Config.exe. Smart reading active profile from config.ini. 
 	std::string ActiveProfile = IniFile.ReadString("ConfigGUI", "LayoutProfile", "Default.ini");	
-	for (size_t i = 0; i < XboxProfiles.size(); i++) {
+	/*for (size_t i = 0; i < XboxProfiles.size(); i++) {
 		if (_stricmp(XboxProfiles[i].c_str(), ActiveProfile.c_str()) == 0) {
 			XboxProfileIndex = (int)i; // Синхронизируем индекс с выбранным файлом
 			break;
 		}
+	}*/
+	if (_stricmp(ActiveProfile.c_str(), "Desktop.ini") == 0) {
+		g_isDesktopMode = true;
+		XboxProfileIndex = 0; // Default.ini как базовый игровой профиль при выходе из Desktop Mode
+		g_savedGameProfileIndex = 0;
+		g_savedActionMode = GamepadDefaultMode;
+	}
+	else {
+		for (size_t i = 0; i < XboxProfiles.size(); i++) {
+			if (_stricmp(XboxProfiles[i].c_str(), ActiveProfile.c_str()) == 0) {
+				XboxProfileIndex = (int)i; // Синхронизируем индекс с выбранным файлом
+				break;
+			}
+		}
+	}
+
+	//@044 Считываем тип эмулируемого геймпада (Xbox или DS4)
+	//std::string controllerType = IniFile.ReadString("SETTINGS", "EmulatedController", "Xbox");
+	//AppStatus.EmulateDS4 = (controllerType == "DS4" || controllerType == "ds4");
+
+	{//@044 UpdateТеперь считываем тип эмулируемого геймпада (Xbox или DS4) один раз при старте из активного профиля
+		CIniReader ProfileIni("XboxProfiles\\" + GetActiveProfileFile());
+		std::string controllerType = ProfileIni.ReadString("SETTINGS", "EmulatedController", "Xbox");
+		AppStatus.EmulateDS4 = (_stricmp(controllerType.c_str(), "DS4") == 0);
 	}
 
 	LoadConfig();	//056
-	LoadXboxProfile(XboxProfiles[XboxProfileIndex]); // Loading a standard Xbox profile
+	//LoadXboxProfile(XboxProfiles[XboxProfileIndex]); // Loading a standard Xbox profile
+	LoadXboxProfile(GetActiveProfileFile()); // Loading a standard Xbox profile or Desktop.ini
+	if (g_isDesktopMode) {	//@xxx 7. Desktop.ini доступен при старте
+		PrimaryGamepad.GamepadActionMode = AppStatus.AimingByPressingMode ? MotionAimingModeOnlyPressed : MotionAimingMode;
+	}
 
 	RefreshDevices();
 
@@ -2439,10 +2632,12 @@ int main(int argc, char **argv)
 	}
 	XUSB_REPORT report2;*/
 
-	//@044
+	//@044 Update
 	PVIGEM_TARGET x360 = nullptr; // Будет использоваться как базовый таргет ViGEm для геймпада 1
-	XUSB_REPORT report;
-	DS4_REPORT ds4_report;
+	//XUSB_REPORT report;
+	//DS4_REPORT ds4_report;
+	XUSB_REPORT report{};
+	DS4_REPORT_EX ds4_report{};	//@044 Update
 
 #pragma warning(push)
 #pragma warning(disable: 4996) // Подавляем ошибку C4996 депрекации вызова ViGEm для геймпада 1
@@ -2462,8 +2657,10 @@ int main(int argc, char **argv)
 
 	const auto client2 = vigem_alloc();
 	PVIGEM_TARGET x3602 = nullptr; // Будет использоваться как базовый таргет ViGEm для геймпада 2
-	XUSB_REPORT report2;
-	DS4_REPORT ds4_report2;
+	//XUSB_REPORT report2;
+	//DS4_REPORT ds4_report2;
+	XUSB_REPORT report2{};
+	DS4_REPORT_EX ds4_report2{};	//@044 Update
 
 	if (AppStatus.SecondaryGamepadEnabled) {
 		ret = vigem_connect(client2);
@@ -2485,6 +2682,9 @@ int main(int argc, char **argv)
 #pragma warning(pop)
 	}
 
+	//@044 Update Точка отсчёта для аппаратного wTimestamp в отчётах DS4_REPORT_EX (обязательно ДО while)
+	const auto imuStartTime = std::chrono::steady_clock::now();
+
 	//float velocityX, velocityY, velocityZ;
 	float velocityX = 0.0f, velocityY = 0.0f, velocityZ = 0.0f;	//@033 добавил нолики
 	TouchpadTouch FirstTouch, SecondTouch;
@@ -2493,8 +2693,8 @@ int main(int argc, char **argv)
 	//static DWORD lastTime = GetTickCount();
 
 	uint64_t LastConfigTime = GetFileModifiedTime("config.ini");	//@057 remember the time when the configurations change
-	std::string CurrentProfilePath = "XboxProfiles\\" + XboxProfiles[XboxProfileIndex];
-	uint64_t LastProfileTime = GetFileModifiedTime(CurrentProfilePath);
+	//std::string CurrentProfilePath = "XboxProfiles\\" + XboxProfiles[XboxProfileIndex]; //@xxx 2 строки выкл. Hot-Reload следит за текущим активным профилем, включая Desktop.ini (фикс #3)
+	//uint64_t LastProfileTime = GetFileModifiedTime(CurrentProfilePath);
 	//int HotReloadTimer = 10000 / (AppStatus.SleepTimeOut == 0 ? 1 : AppStatus.SleepTimeOut);	// Таймер, чтобы не дергать Windows слишком часто (10 сек.)
 	ULONGLONG nextHotReloadTime = GetTickCount64() + 10000; // Честные 10 секунд по часам //@077
 
@@ -2560,18 +2760,22 @@ int main(int argc, char **argv)
 			}
 
 			// 2. Check active profile (XboxProfile)
-			uint64_t currentProfileTime = GetFileModifiedTime(CurrentProfilePath);
-			if (currentProfileTime != LastProfileTime && currentProfileTime != 0) {
-				LastProfileTime = currentProfileTime;
+			//uint64_t currentProfileTime = GetFileModifiedTime(CurrentProfilePath);
+			//if (currentProfileTime != LastProfileTime && currentProfileTime != 0) {
+				//LastProfileTime = currentProfileTime;
+			uint64_t currentProfileTime = GetFileModifiedTime(g_CurrentProfilePath);	//@xxx Hot-Reload следит за текущим активным профилем, включая Desktop.ini (фикс #3)
+			if (currentProfileTime != g_LastProfileTime && currentProfileTime != 0) {
 
 				// Remember old values BEFORE loading
 				bool oldAimMode = AppStatus.AimMode;
 				bool oldAimingByPressingMode = AppStatus.AimingByPressingMode;
 				unsigned int oldAimingButton = AppStatus.AimingButton;
 
-				// Loading (new values applying here)
+				// Loading (new values applying here, also refreshes g_LastProfileTime)
 				ReleaseAllKbmKeys(PrimaryGamepad); //@087
-				LoadXboxProfile(XboxProfiles[XboxProfileIndex]);
+				//LoadXboxProfile(XboxProfiles[XboxProfileIndex]);
+				std::string activeProfile = GetActiveProfileFile();		//@xxx Hot-Reload следит за текущим активным профилем, включая Desktop.ini (фикс #3)
+				LoadXboxProfile(activeProfile);
 
 				// check to see if the modes displayed in the console header have changed
 				if (oldAimMode != AppStatus.AimMode || oldAimingByPressingMode != AppStatus.AimingByPressingMode || oldAimingButton != AppStatus.AimingButton) {
@@ -2602,6 +2806,11 @@ int main(int argc, char **argv)
 			if (AppStatus.SecondaryGamepadEnabled) {
 				//report2.sThumbLX = 1;
 				ret = vigem_target_x360_update(client2, x3602, report2);
+			}
+
+			if (AppStatus.SkipPollCount > 0) {	//@xxx 6. Разблокировка SkipPollCount при простое без геймпадов (фикс #5)
+				int idleTicks = 50 / (AppStatus.SleepTimeOut > 0 ? AppStatus.SleepTimeOut : 1);
+				AppStatus.SkipPollCount = (AppStatus.SkipPollCount > idleTicks) ? (AppStatus.SkipPollCount - idleTicks) : 0;
 			}
 
 			//Sleep(AppStatus.SleepTimeOut);
@@ -2985,7 +3194,8 @@ int main(int argc, char **argv)
 		if (AppStatus.SkipPollCount == 0 && ((IsKeyPressed(VK_MENU) != 0 && IsKeyPressed('S')) || (PrimaryGamepad.InputState.buttons & JSMASK_PS && PrimaryGamepad.InputState.buttons & JSMASK_LCLICK)))
 		{
 			AppStatus.LeftStickMode++;
-			if (AppStatus.LeftStickMode > 2) AppStatus.LeftStickMode = 0; // Зацикливаем: 0, 1, 2
+			//if (AppStatus.LeftStickMode > 2) AppStatus.LeftStickMode = 0; // Зацикливаем: 0, 1, 2
+			if (AppStatus.LeftStickMode > LeftStickMaxModes) AppStatus.LeftStickMode = 0; //@090 Зацикливаем: 0, 1, 2, 3
 
 			MainTextUpdate();
 			AppStatus.SkipPollCount = AppStatus.SkipPollTimeOut;
@@ -3545,6 +3755,11 @@ int main(int argc, char **argv)
 
 		bool isAutoSprintTriggered = false; //@055 new Auto stick pressing для клавиатуры и Xbox
 
+		if (AppStatus.LeftStickMode == LeftStickMuteMode) {	//@090
+			report.sThumbLX = 0;
+			report.sThumbLY = 0;
+		}
+
 		if (PrimaryGamepad.GamepadActionMode != MotionDrivingMode) {
 			if (AppStatus.LeftStickMode != 0) {
 				float finalX = report.sThumbLX / 32767.0f;
@@ -3667,10 +3882,10 @@ int main(int argc, char **argv)
 
 				// Always racing mode - analog triggers
 				if (AppStatus.ExternalPedalsMode == ExPedalsAlwaysRacing) { 
-					//if (DeadZoneAxis(PrimaryGamepad.InputState.lTrigger, PrimaryGamepad.Triggers.DeadZoneLeft) == 0) {	//@044 во всем меняем if (DeadZoneAxis на if (!isPhysicalTriggerActive
+					//if (DeadZoneAxis(PrimaryGamepad.InputState.lTrigger, PrimaryGamepad.Triggers.DeadZoneLeft) == 0) {	//@044 везде меняем if (DeadZoneAxis на if (!isPhysicalTriggerActive
 					if (!isPhysicalTriggerActiveL) {
 						//report.bLeftTrigger = AppStatus.ExternalPedalsJoyInfo.dwVpos / 256;
-						//report.bLeftTrigger = GetAxisValue(AppStatus.ExternalPedalsJoyInfo, AppStatus.Pedal1Axis) / 256;	//@034 во всем блоки заменяем dwVpos dwUpos
+						//report.bLeftTrigger = GetAxisValue(AppStatus.ExternalPedalsJoyInfo, AppStatus.Pedal1Axis) / 256;	//@034 везде меняем dwVpos dwUpos
 						report.bLeftTrigger = static_cast<BYTE>(std::clamp(static_cast<int>(GetAxisValue(AppStatus.ExternalPedalsJoyInfo, AppStatus.Pedal1Axis) / 256), 0, 255));
 						PrimaryGamepad.InputState.lTrigger = report.bLeftTrigger / 255.0f;
 					}
@@ -3902,10 +4117,6 @@ int main(int argc, char **argv)
 				ProcessSmartButton(isCapTriggered, CurrentXboxProfile.CAPTURE, CurrentXboxProfile.CAPTURELong, &XboxButtons, kbmAllowed ? &PrimaryGamepad.ButtonsStates.CAPTURE : nullptr, PrimaryGamepad.Trackers.CAPTURE, sleepMs, AppStatus.LongPressTimeOut);
 			}
 
-			if (PrimaryGamepad.Motion.GestureXTimer > 0 && CurrentXboxProfile.MeleeGesture != 0) {
-				XboxButtons |= CurrentXboxProfile.MeleeGesture;
-			}
-
 			if (PrimaryGamepad.Motion.GestureXTimer > 0 && CurrentXboxProfile.MeleeGesture != 0) {	//@043
 				XboxButtons |= CurrentXboxProfile.MeleeGesture;
 			}
@@ -3947,25 +4158,25 @@ int main(int argc, char **argv)
 					}
 				}
 				else { // Горизонтальная ось доминирует
-					if (btnStickX > 0.33f) {
+					if (btnStickX > 0.66f) {
 						XboxButtons |= CurrentXboxProfile.RightStickRight;
 					}
-					else if (btnStickX < -0.33f) {
+					else if (btnStickX < -0.66f) {
 						XboxButtons |= CurrentXboxProfile.RightStickLeft;
 					}
 				}
 			}
-			else if (activeRSMode == 1) {
-				// В режиме аналоговых триггеров (1) горизонтальная ось X свободна.
-				// Разрешаем использовать её для цифровых кнопок влево/вправо (RS-LEFT / RS-RIGHT)
-				float absX = fabs(btnStickX);	// Используем fabs для работы с float
-				float absY = fabs(btnStickY);
+			else if (activeRSMode == 1) {	//@xxx Чтобы не было случайных нажатий кнопок при stick as trigers
+				// В режиме аналоговых триггеров (1) приоритет у оси Y (газ/тормоз).
+				// Кнопки RS-LEFT / RS-RIGHT срабатывают только в узком горизонтальном коридоре (±26.5°) и при отклонении > 75%
+				float absX = fabsf(btnStickX);
+				float absY = fabsf(btnStickY);
 
-				if (absX > absY) {	// Горизонтальное отклонение доминирует над триггерами (осью Y)
-					if (btnStickX > 0.33f) {
+				if (absX > absY * 2.0f) {
+					if (btnStickX > 0.75f) {
 						XboxButtons |= CurrentXboxProfile.RightStickRight;
 					}
-					else if (btnStickX < -0.33f) {
+					else if (btnStickX < -0.75f) {
 						XboxButtons |= CurrentXboxProfile.RightStickLeft;
 					}
 				}
@@ -4331,14 +4542,14 @@ int main(int argc, char **argv)
 			(PrimaryGamepad.InputState.buttons & AppStatus.AimingButton)
 		);
 
-		//@058 Ratchet delay - a gyro motion delay after release Control button in ms 
-		bool isGyroAimingActive = (PrimaryGamepad.GamepadActionMode == MotionAimingMode && !isAimingButtonPressed) ||
+		//@058 Ratchet delay - a gyro motion delay after release Control button in ms //@xxx 2 функции off 8. Починка EMA и Ratchet Delay при прицеливании в MotionDrivingMode на Joy-Con (фикс #2)
+		/*bool isGyroAimingActive = (PrimaryGamepad.GamepadActionMode == MotionAimingMode && !isAimingButtonPressed) ||
 			(PrimaryGamepad.GamepadActionMode == MotionAimingModeOnlyPressed && isAimingButtonPressed);
 
 		// СБРОС АМОРТИЗАТОРА: Если прицел сейчас выключен - сбрасываем флаг
 		if (!isGyroAimingActive) {
 			PrimaryGamepad.Motion.WasGyroActive = false;
-		}
+		}*/
 		
 		//@039 Always меняем на button not pressed
 		//else if ((PrimaryGamepad.GamepadActionMode == MotionAimingMode && !isAimingButtonPressed) || (PrimaryGamepad.GamepadActionMode == MotionAimingModeOnlyPressed && isAimingButtonPressed)) {
@@ -4399,9 +4610,15 @@ int main(int argc, char **argv)
 			(effectiveAimMode == MotionAimingModeOnlyPressed && isAimingButtonPressed)
 			);
 
-		if (isAimActive) {
+		if (!isAimActive) {	//@xxx 8. Починка EMA и Ratchet Delay при прицеливании в MotionDrivingMode на Joy-Con (фикс #2)
+			PrimaryGamepad.Motion.WasGyroActive = false;
+		}
 
-			// Snippet by JibbSmart https://gist.github.com/JibbSmart/8cbaba568c1c2e1193771459aa5385df
+		bool useSyntheticDS4Gyro = AppStatus.EmulateDS4 && AppStatus.DS4GyroToSteam;	//@091 Привязка Synthetic DS4 IMU и Raw IMU к флагу
+		float ds4OutGyroX = 0.0f;
+		float ds4OutGyroY = 0.0f;
+
+		if (isAimActive) {	//Gyro Math, based on original Snippet by JibbSmart https://gist.github.com/JibbSmart/8cbaba568c1c2e1193771459aa5385df
 
 			//@028 + @054 + @058 + @073: Tightened в config + EMA Filter + Button relase delay + parametric gyro acceleration 
 			if (!PrimaryGamepad.Motion.WasGyroActive) {	//start Ratchetdelay 
@@ -4427,19 +4644,6 @@ int main(int argc, char **argv)
 			float effGyroY = velocityY;
 			float effGyroZ = velocityZ;
 
-			// Вычисляем, насколько сильно геймпад отклонен от горизонтали (нагрузка на оси X и Z)
-			/*float tiltMagnitude = sqrtf(MotionState.gravX * MotionState.gravX + MotionState.gravZ * MotionState.gravZ);
-
-			// Вычисляем сырую скорость вращения (в градусах в секунду)
-			float rawSpeed = sqrtf(effGyroX * effGyroX + effGyroY * effGyroY + effGyroZ * effGyroZ);
-
-			// Если геймпад наклонен (tiltMagnitude > 0.2f) И скорость микроскопическая (менее 1.5 град/сек)
-			if (tiltMagnitude > 0.2f && rawSpeed < 1.0f) {
-				effGyroX = 0.0f;
-				effGyroY = 0.0f;
-				effGyroZ = 0.0f;
-			}*/
-
 			// Если таймер амортизатора еще тикает и функция не отключена в конфиге
 			if (PrimaryGamepad.Motion.RatchetDelayTimer > 0 && PrimaryGamepad.Motion.RatchetDelayMaxTimer > 0) {
 				PrimaryGamepad.Motion.RatchetDelayTimer--;
@@ -4456,8 +4660,9 @@ int main(int argc, char **argv)
 				effGyroZ *= easeInFactor;
 			}
 
-			//@029 2.EMA
-			float timeCorrectedAlpha = (AppStatus.AimMode == AimMouseMode) ? PrimaryGamepad.Motion.CachedMouseAlpha : PrimaryGamepad.Motion.CachedJoyAlpha;
+			//@029 + @091 EMA 
+			//float timeCorrectedAlpha = (AppStatus.AimMode == AimMouseMode) ? PrimaryGamepad.Motion.CachedMouseAlpha : PrimaryGamepad.Motion.CachedJoyAlpha;
+			float timeCorrectedAlpha = (AppStatus.AimMode == AimMouseMode || useSyntheticDS4Gyro) ? PrimaryGamepad.Motion.CachedMouseAlpha : PrimaryGamepad.Motion.CachedJoyAlpha;
 
 			if (timeCorrectedAlpha > 0.0f) {
 				PrimaryGamepad.Motion.EmaGyroX = effGyroX * (1.0f - timeCorrectedAlpha) + PrimaryGamepad.Motion.EmaGyroX * timeCorrectedAlpha;
@@ -4474,27 +4679,7 @@ int main(int argc, char **argv)
 				PrimaryGamepad.Motion.EmaGyroZ = effGyroZ;
 			} //end of EMA
 
-			//Это уже град/сек!
-			/*const float InputSize = sqrtf(effGyroX * effGyroX + effGyroY * effGyroY + effGyroZ * effGyroZ);
-			float tighteningFactor = 1.0f;
-
-			//Вычисляем Tightening по JibbSmart
-			if (PrimaryGamepad.Motion.Tightening > 0.0f && InputSize < PrimaryGamepad.Motion.Tightening) {
-				tighteningFactor = InputSize / PrimaryGamepad.Motion.Tightening;
-			}
-
-			//Применяем tightening НАПРЯМУЮ к осям гироскопа
-			effGyroX *= tighteningFactor;
-			effGyroY *= tighteningFactor;
-
-			//@073 Parametric gyro acceleration как в STEAM / JSM
-			if (PrimaryGamepad.Motion.GyroAccelEnd > PrimaryGamepad.Motion.GyroAccelStart) {
-
-				float gyroSpeed = sqrtf(effGyroX * effGyroX + effGyroY * effGyroY);
-
-				if (gyroSpeed > PrimaryGamepad.Motion.GyroAccelStart) {*/
-
-			//@086 1. Оптимизированный Tightening (проверка квадратов без корня в 85% кадров)
+			//@086 Tightening (Updated, проверка квадратов без корня в 85% кадров)
 			if (PrimaryGamepad.Motion.Tightening > 0.0f) {
 				float inputSizeSq = effGyroX * effGyroX + effGyroY * effGyroY + effGyroZ * effGyroZ;
 				float tightSq = PrimaryGamepad.Motion.Tightening * PrimaryGamepad.Motion.Tightening;
@@ -4505,7 +4690,7 @@ int main(int argc, char **argv)
 				}
 			}
 
-			//@086 2. Оптимизированная параметрическая акселерация (проверка квадратов)
+			//@086 Parametric Gyro acceleration (Updated, проверка квадратов)
 			if (PrimaryGamepad.Motion.GyroAccelEnd > PrimaryGamepad.Motion.GyroAccelStart) {
 				float speedSq = effGyroX * effGyroX + effGyroY * effGyroY;
 				float startSq = PrimaryGamepad.Motion.GyroAccelStart * PrimaryGamepad.Motion.GyroAccelStart;
@@ -4516,8 +4701,9 @@ int main(int argc, char **argv)
 					float progress = std::clamp((gyroSpeed - PrimaryGamepad.Motion.GyroAccelStart) / (PrimaryGamepad.Motion.GyroAccelEnd - PrimaryGamepad.Motion.GyroAccelStart), 0.0f, 1.0f);
 					float accelMult = 1.0f;
 
-					if (AppStatus.AimMode == AimMouseMode) {
-						// Gyro Mouse: Линейная акселерация (канонический Steam Input)
+					//if (AppStatus.AimMode == AimMouseMode) {	//yyy
+					if (AppStatus.AimMode == AimMouseMode || useSyntheticDS4Gyro) {
+						// Gyro Mouse / Synthetic DS4: Линейная акселерация (канонический Steam Input)
 						accelMult = 1.0f + progress * (PrimaryGamepad.Motion.GyroAccelCap - 1.0f);
 					}
 					else {
@@ -4558,16 +4744,19 @@ int main(int argc, char **argv)
 					effGyroY *= accelMult;
 				}
 			}
-
-			//базовые множители
-			//float baseMultMouse = 50.0f * AppStatus.FrameTime;
-			//float baseMultJoy = 16.66f * AppStatus.FrameTime; // Уменьшен в ~3 раза, чтобы шкала конфига снова стала комфортной в районе 120
 			
 			//@073 Базовые множители: мышь интегрирует реальное время, стик оперирует чистой скоростью
 			float baseMultMouse = 50.0f * loopDeltaTime;
 			const float baseMultJoy = 1.0f / 15.0f; // 1.0 при 75 град/сек и JoySens=100
 
-			if (AppStatus.AimMode == AimMouseMode) { //Mouse
+			if (useSyntheticDS4Gyro) {	//@091
+				// Synthetic DS4 IMU: MouseSens = 100 -> scale 1.0 (честные 1:1 град/сек для Steam Input)
+				float scaleX = PrimaryGamepad.Motion.SensX / 0.9f;
+				float scaleY = PrimaryGamepad.Motion.SensY / 0.9f;
+				ds4OutGyroX = effGyroX * scaleY;
+				ds4OutGyroY = effGyroY * scaleX;
+			}
+			else if (AppStatus.AimMode == AimMouseMode) { //Mouse
 				MouseMove(-effGyroY * baseMultMouse * PrimaryGamepad.Motion.SensX,
 					-effGyroX * baseMultMouse * PrimaryGamepad.Motion.SensY);
 			}
@@ -4586,8 +4775,7 @@ int main(int argc, char **argv)
 				float curStickY = targetThumbY / 32767.0f;
 				float stickMag = sqrtf(curStickX * curStickX + curStickY * curStickY);
 
-				// Если физический стик в центре, а гироскоп движется:
-				// выталкиваем гироскоп из мертвой зоны на соответствующий пьедестал ADZ!
+				// Если физический стик в центре, а гироскоп движется - выталкиваем гироскоп из мертвой зоны на соответствующий пьедестал ADZ!
 				if (PrimaryGamepad.Motion.GyroApplyAntiDeadZone && stickMag < 0.0001f && (adzX > 0.0f || adzY > 0.0f)) {
 					float gMag = sqrtf(gyroRX * gyroRX + gyroRY * gyroRY);
 					if (gMag > 0.0001f) {
@@ -4917,7 +5105,7 @@ int main(int argc, char **argv)
 			ret = vigem_target_x360_update(client2, x3602, report2);*/
 
 			//@044 Выполняем апдейт виртуальных устройств (с конвертацией в DS4 при необходимости)
-		if (AppStatus.EmulateDS4) {
+		/*if (AppStatus.EmulateDS4) {
 			ConvertXusbToDs4(report, ds4_report, (PrimaryGamepad.InputState.buttons & JSMASK_PS) != 0, (PrimaryGamepad.InputState.buttons & JSMASK_TOUCHPAD_CLICK) != 0);
 			ret = vigem_target_ds4_update(client, x360, ds4_report);
 		}
@@ -4929,6 +5117,76 @@ int main(int argc, char **argv)
 			if (AppStatus.EmulateDS4) {
 				ConvertXusbToDs4(report2, ds4_report2, (SecondaryGamepad.InputState.buttons & JSMASK_PS) != 0, (SecondaryGamepad.InputState.buttons & JSMASK_TOUCHPAD_CLICK) != 0);
 				ret = vigem_target_ds4_update(client2, x3602, ds4_report2);
+			}
+			else {
+				ret = vigem_target_x360_update(client2, x3602, report2);
+			}
+		}*/
+
+		//@044 Update Выполняем апдейт виртуальных устройств (с конвертацией в DS4_REPORT_EX при необходимости)
+		uint64_t elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(
+			std::chrono::steady_clock::now() - imuStartTime
+			).count();
+
+		if (AppStatus.EmulateDS4) {	//@091 Или обычная эмуляция DS4 c Raw Gyro Data или внедрение в steaminut со своим добром
+			IMU_STATE imu1{};
+			imu1.accelY = 1.0f; // Нейтральная гравитация (1g вверх), если контроллер отключён
+
+			if (useSyntheticDS4Gyro) {
+				// Synthetic DS4 IMU: обработанный JCAdvance гироскоп + статический вектор гравитации (0, 1g, 0)
+				imu1.gyroX = ds4OutGyroX;
+				imu1.gyroY = ds4OutGyroY;
+				imu1.gyroZ = 0.0f;
+			}
+			else {
+				// Сырой IMU с контроллера (при DS4GyroPassthrough = 0)
+				int gyroDev1 = (PrimaryGamepad.DeviceIndex2 != -1 && !AppStatus.GyroFromLeft)
+					? PrimaryGamepad.DeviceIndex2
+					: PrimaryGamepad.DeviceIndex;
+
+				if (gyroDev1 >= 0 && JslStillConnected(gyroDev1)) {
+					imu1 = JslGetIMUState(gyroDev1);
+				}
+			}
+
+			ConvertXusbToDs4Ex(
+				report,
+				imu1,
+				ds4_report,
+				(PrimaryGamepad.InputState.buttons & JSMASK_PS) != 0,
+				(PrimaryGamepad.InputState.buttons & JSMASK_TOUCHPAD_CLICK) != 0,
+				elapsedUs,
+				false
+			);
+			ret = vigem_target_ds4_update_ex(client, x360, ds4_report);
+		}
+		else {
+			ret = vigem_target_x360_update(client, x360, report);
+		}
+
+		if (AppStatus.SecondaryGamepadEnabled) {
+			if (AppStatus.EmulateDS4) {
+				int gyroDev2 = (SecondaryGamepad.DeviceIndex2 != -1 && !AppStatus.GyroFromLeft)
+					? SecondaryGamepad.DeviceIndex2
+					: SecondaryGamepad.DeviceIndex;
+
+				IMU_STATE imu2{};
+				imu2.accelY = 1.0f;
+
+				if (gyroDev2 >= 0 && JslStillConnected(gyroDev2)) {
+					imu2 = JslGetIMUState(gyroDev2);
+				}
+
+				ConvertXusbToDs4Ex(
+					report2,
+					imu2,
+					ds4_report2,
+					(SecondaryGamepad.InputState.buttons & JSMASK_PS) != 0,
+					(SecondaryGamepad.InputState.buttons & JSMASK_TOUCHPAD_CLICK) != 0,
+					elapsedUs,
+					false
+				);
+				ret = vigem_target_ds4_update_ex(client2, x3602, ds4_report2);
 			}
 			else {
 				ret = vigem_target_x360_update(client2, x3602, report2);
@@ -5006,7 +5264,102 @@ int main(int argc, char **argv)
 				}
 				wasSteadyAndConfident = isSteadyAndConfident;
 
-				// Сервис 3: Запись телеметрии (AHK Shared Memory + RTSS Direct)
+				/*{	//@092 Сервис 3: Оповещение о низком заряде батареи (при <= 25%)
+					ULONGLONG nowMs = GetTickCount64();
+					auto CheckLowBattery = [&](int devIdx, LowBatTracker& tr) {
+						if (devIdx == -1) { tr = {}; return; }
+
+						float bat = JslGetBattery(devIdx);
+						if (bat > 0.0f && bat <= 25.0f) {
+							if (tr.lowSinceMs == 0) tr.lowSinceMs = nowMs;
+
+							int type = JslGetControllerType(devIdx);
+							bool isSony = (type == JS_TYPE_DS || type == JS_TYPE_DS4);
+
+							// Joy-Con / Pro: 1 раз + 1 повтор через 15 мин (1200 000 мс)
+							// DS4 / DualSense: 1 раз на <=25% + 1 критическое на <=10%
+							int maxRegularAlerts = isSony ? 1 : 2;
+							ULONGLONG repeatMs = 1200000ULL;
+
+							bool debounced = (nowMs - tr.lowSinceMs >= 5000);
+							bool isCritical = isSony && (bat <= 10.0f) && !tr.criticalAlerted;
+							bool isRegular = (tr.alertCount < maxRegularAlerts) &&
+								(tr.lastAlertMs == 0 || nowMs - tr.lastAlertMs >= repeatMs);
+
+							if (debounced && (isCritical || isRegular) && !g_lowBatAlertRunning.load()) {
+								tr.lastAlertMs = nowMs;
+								if (isCritical) tr.criticalAlerted = true;
+								else tr.alertCount++;
+
+								bool isLeftHand = (type != JS_TYPE_JOYCON_RIGHT);
+								TriggerLowBatteryAlert(isLeftHand, GetJslDevName(devIdx), (int)roundf(bat));
+							}
+						}
+						else if (bat > 25.0f) {
+							tr.lowSinceMs = 0;
+							if (bat >= 35.0f) {
+								tr.alertCount = 0;
+								tr.criticalAlerted = false;
+								tr.lastAlertMs = 0;
+							}
+						}
+					};
+
+					CheckLowBattery(PrimaryGamepad.DeviceIndex, g_lowBat1);
+					CheckLowBattery(PrimaryGamepad.DeviceIndex2, g_lowBat2);
+				}*/
+
+				{	//@092 Сервис 3: Оповещение о низком заряде батареи (при <= 25%)
+					ULONGLONG nowMs = GetTickCount64();
+					auto CheckLowBattery = [&](int devIdx, LowBatTracker& tr) {
+						if (devIdx == -1 || PrimaryGamepad.USBConnection) { tr = {}; return; }
+
+						float bat = JslGetBattery(devIdx);
+						int type = JslGetControllerType(devIdx);
+						bool isSony = (type == JS_TYPE_DS || type == JS_TYPE_DS4);
+
+						if (bat > 0.0f && bat <= 25.0f) {
+							if (tr.lowSinceMs == 0) tr.lowSinceMs = nowMs;
+
+							// Joy-Con / Pro: 1 раз + 1 повтор через 20 мин (1200 000 мс)
+							// DS4 / DualSense: 1 раз на <=25% + 1 критическое на <=10%
+							int maxRegularAlerts = isSony ? 1 : 2;
+							ULONGLONG repeatMs = 1200000ULL;
+
+							bool debounced = (nowMs - tr.lowSinceMs >= 5000);
+							bool isCritical = isSony && (bat <= 10.0f) && !tr.criticalAlerted;
+							bool isRegular = (tr.alertCount < maxRegularAlerts) &&
+								(tr.lastAlertMs == 0 || nowMs - tr.lastAlertMs >= repeatMs);
+
+							if (debounced && (isCritical || isRegular) && !g_lowBatAlertRunning.load()) {
+								tr.lastAlertMs = nowMs;
+								if (isCritical) {
+									tr.criticalAlerted = true;
+									tr.alertCount = maxRegularAlerts; // Исключаем лишний regular-сигнал при старте сразу с <=10%
+								}
+								else {
+									tr.alertCount++;
+								}
+
+								bool isLeftHand = (type != JS_TYPE_JOYCON_RIGHT);
+								TriggerLowBatteryAlert(isLeftHand, GetJslDevName(devIdx), (int)roundf(bat));
+							}
+						}
+						else if (bat > 25.0f) {
+							tr.lowSinceMs = 0;
+							// Гистерезис: Nintendo сбрасывается только выше 50% (75/100%), Sony — от 30% (40%+)
+							float resetThreshold = isSony ? 30.1f : 50.1f;
+							if (bat >= resetThreshold) {
+								tr = {};
+							}
+						}
+					};
+
+					CheckLowBattery(PrimaryGamepad.DeviceIndex, g_lowBat1);
+					CheckLowBattery(PrimaryGamepad.DeviceIndex2, g_lowBat2);
+				}
+
+				// Сервис 4: Запись телеметрии (AHK Shared Memory + RTSS Direct)
 				float bx, by, bz;
 				JslGetCalibrationOffset(aimingHandle, bx, by, bz);
 				float shakiness = 0.0f, minDeltaAccel = 0.0f;
@@ -5074,7 +5427,7 @@ int main(int argc, char **argv)
 						"<C=555555>------------------------------\n"
 						//"<C=00FF00>%-9s: %3.0fHz | Bat: %3.0f%%%s",
 						"<C=00FF00>%-9s: %3.0fHz | Bat: %3.0f%%%s\n"
-						"<C=FFFF00> Profile  : %s",				//@089
+						"<C=FFFF00>Profile  : %s",				//@089
 						AppStatus.OsdPosX, AppStatus.OsdPosY,
 						report.bLeftTrigger, report.bRightTrigger,
 						report.sThumbLX, report.sThumbRX,
@@ -5168,8 +5521,6 @@ int main(int argc, char **argv)
 	// Глобальное освобождение Shared Memory (для любого числа геймпадов)
 	if (pTelemetry) UnmapViewOfFile(pTelemetry);
 	if (hMapFile) CloseHandle(hMapFile);
-	//if (pTelemetryAIDA) UnmapViewOfFile(pTelemetryAIDA);
-	//if (hMapFileAIDA) CloseHandle(hMapFileAIDA);
 	if (AppStatus.OsdType == 1) {	//@075
 		CloseRTSS();
 	}
