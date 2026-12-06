@@ -10,9 +10,9 @@ Global JoyconMapping := ["UP", "DOWN", "LEFT", "RIGHT", "L3", "R3", "L", "R", "Z
 
 Global SonyMapping := ["UP", "DOWN", "LEFT", "RIGHT", "L3", "R3", "L1", "R1", "L2", "R2", "CROSS", "CIRCLE", "SQUARE", "TRIANGLE", "SHARE", "OPTIONS", "L4", "R4"]
 
-Global WheelMapping := ["WHEEL-UP", "WHEEL-DOWN", "WHEEL-LEFT", "WHEEL-RIGHT"]
+Global WheelMapping := ["WHEEL-UP", "WHEEL-LEFT", "WHEEL-RIGHT", "WHEEL-DOWN"]
 
-Global RsButtonMapping := ["RS-UP", "RS-DOWN", "RS-LEFT", "RS-RIGHT"]
+Global RsButtonMapping := ["RS-UP", "RS-LEFT", "RS-RIGHT", "RS-DOWN"]
 
 Global JslKeys := [
     "NONE",
@@ -580,7 +580,7 @@ for key in ExtraButtonsRight {
 
 ; --- СНОСКА ВНИЗУ ---
 ;MainGui.SetFont("cRed Bold q5", "Segoe UI")
-MainGui.Add("Text", "x15 y610 w142 cRed", T("¹ Action Layer:"))
+MainGui.Add("Text", "x15 y610 w142 cRed", T("¹ Action Layers:"))
 ;MainGui.SetFont("cDefault Norm s10 q5", "Segoe UI")
 MainGui.Add("Text", "x25 y+1 w800", T("By default, buttons behave normally (Regular) as long as 'LongPress' action is set to NONE. Assigning an action in 'LongPress' splits the button: a quick tap and release triggers the 'Regular' button, while holding activates the 'Long Press' action (or mutes input with MUTE)"))
 MainGui.Add("Text", "x25 y670 cGreen", T("Pro Tip"))
@@ -1169,7 +1169,8 @@ yPos += 25
 valForce := IniRead(A_ScriptDir "\" ConfigIni, "Motion", "MeleeGForce", "5.0")
 intForce := Round(Float(IsNumber(valForce) ? valForce : 5.0) * 10)
 
-MainGui.Add("Text", "x200 y" (yPos+3) " w250", T("Melee Gesture Force (g)") ":")
+MainGui.Add("Text", "x200 y" (yPos+3) " w250", T("Force to activate button") ":")
+MainGui.Add("Text", "x+10 y" (yPos+3) " w10", T("(g)"))
 edtForce := MainGui.Add("Edit", "x410 y" yPos " w45", Format("{:.1f}", Float(valForce)))
 udForce  := MainGui.Add("UpDown", "-0x2 Range0-200", intForce)
 
@@ -1233,7 +1234,8 @@ radKbmSprint.OnEvent("Click", ChangeWheelList.Bind(ddlSprint, KbmKeys))
 yPos += 26
 valStick := IniRead(A_ScriptDir "\" XboxIni, "SETTINGS", "AutoPressStickValue", "90")
 ;MainGui.SetFont("Bold")
-MainGui.Add("Text", "x200 y" (yPos+3) " w250", T("Auto Press Stick Value (%)") ":")
+MainGui.Add("Text", "x200 y" (yPos+3) " w250", T("Button activation when stick over") ":")
+MainGui.Add("Text", "x+10 y" (yPos+3) " w10", T("(%)"))
 ;MainGui.SetFont("Norm")
 MainGui.Add("Text", "x520 y" (yPos+3) " w150", T("(see 'Analog' tab)"))
 edtStick := MainGui.Add("Edit", "x410 y" yPos " w45", valStick)
@@ -1344,9 +1346,9 @@ AddHotkey(ConfigIni, "SETTINGS", "AccelCalibrateKey", T("Accelerometer Recalibra
 AddHotkey(ConfigIni, "SETTINGS", "OSDKey", T("On-Screen Display (On/Off):"), KbmKeys, BindKbm, "xs+25 ys+121", 240)
 
 MainGui.Add("Text", "x25 y+12 w100 cGreen", T("Pro Tip:"))
-MainGui.Add("Text", "x25 y+1 w820", T("- Save a button: bind 'Aiming Button' to a key with 'LongPress' MUTE. Tap for in-game action, hold for Motion control with NO delay"))
+MainGui.Add("Text", "x25 y+1 w820", T("- Save a button: bind 'Control Button' to a key with 'LongPress' MUTE. Tap for in-game action, hold for Gyro control with NO delay"))
 MainGui.Add("Text", "x25 y+3 w820", T("- Use '+' for two-button gamepad combination (R+HOME). Use '/' to assign multiple buttons to one hotkey (R/HOME)"))
-MainGui.Add("Text", "x25 y+3 w820", T("- If your hand tires quickly, bind Gyro Activation Button to non-aiming Joy-Con to prevent muscle tension"))
+MainGui.Add("Text", "x25 y+3 w820", T("- If your hand tires quickly, bind 'Control Button' to non-aiming Joy-Con to prevent muscle tension"))
 
 MainGui.Add("Text", "x25 y+2 w820 cRed", T("¹ Manual Software Recalibration:"))
 MainGui.Add("Text", "x25 y+2 w820", T("- Gyroscope: leave gamepad still (in any position), press the button, and wait for the beep"))
@@ -1390,7 +1392,7 @@ MainGui.Add("Text", "xs+315 yp+3 w40", T("(ms)"))
 
 ; Сноски и примечания (внизу вкладки)
 MainGui.Add("Text", "x15 y359 w280 cRed", "¹ Gyro Motion Space (by Jibb Smart):")
-MainGui.Add("Text", "x25 y+1 w820", T("This setting controls how gyroscope data from hand movements is processed and translated into cursor or stick input."))
+MainGui.Add("Text", "x25 y+1 w820", T("This setting controls how gyroscope data from hand movements is processed and translated into mouse or stick input."))
 
 ; Выделяем "For two-handed controllers"
 MainGui.SetFont("bold")
@@ -1486,7 +1488,7 @@ if FileExist(templatePath) {
     htmlContent := StrReplace(htmlContent, "{{LINE_CURVED_STICK}}", T("Accelerated"))
     
 	htmlContent := StrReplace(htmlContent, "{{INFO_MOUSE_UPTO}}", T("Up to"))
-    htmlContent := StrReplace(htmlContent, "{{INFO_MOUSE_1TO1}}", T("mouse response is 1:1 (on base MouseSens "))
+    htmlContent := StrReplace(htmlContent, "{{INFO_MOUSE_1TO1}}", T("mouse response is 1:1 (on base MouseSens"))
     htmlContent := StrReplace(htmlContent, "{{INFO_MOUSE_FROM}}", T("From"))
     htmlContent := StrReplace(htmlContent, "{{INFO_MOUSE_TO}}", T("to"))
     htmlContent := StrReplace(htmlContent, "{{INFO_MOUSE_INC}}", T("sensitivity smoothly increases to"))
@@ -1612,8 +1614,8 @@ AddToggle(XboxIni, "SETTINGS", "GyroApplyAntiDeadZone", T("Apply AntiDeadZone to
 ; Настройка режима левого стика
 valLSMode := IniRead(A_ScriptDir "\" XboxIni, "SETTINGS", "LeftStickMode", "0")
 MainGui.Add("Text", "xs+120 y+10 w135", T("Left Stick Mode²") ":")
-ddlLSMode := MainGui.Add("DropDownList", "x+10 yp-3 w110 Choose1", [T("standard"), T("1 - front"), T("2 - all")])
-LSModeMap := Map(T("standard"), "0", T("1 - front"), "1", T("2 - all"), "2")
+ddlLSMode := MainGui.Add("DropDownList", "x+10 yp-3 w110 Choose1", [T("standard"), T("1 - front"), T("2 - all"), T("3 - MUTE")])
+LSModeMap := Map(T("standard"), "0", T("1 - front"), "1", T("2 - all"), "2", T("3 - MUTE"), "3")
 CtrlSettings["LeftStickMode"] := {type: "mapped_ddl", ctrl: ddlLSMode, file: XboxIni, sec: "SETTINGS", valMap: LSModeMap}
 
 ; Синхронизация текущего значения LeftStickMode
@@ -1944,16 +1946,19 @@ SetLayout(value, *) {
         SmartIniWrite("3", A_ScriptDir "\" ConfigIni, "Motion", "GyroSpace")
     }
     if (value == "Sony")
-        SmartIniWrite("XBOX", A_ScriptDir "\" ConfigIni, "Gamepad", "EmulatedController")
+        SmartIniWrite("XBOX", A_ScriptDir "\" XboxIni, "SETTINGS", "EmulatedController")
     Reload()
 }
 
-AddMappedDropdown(ConfigIni, "Gamepad", "EmulatedController", T("Emulated Controller¹:"), ["XBOX", "DS4"], Map("XBOX", "XBOX", "DS4", "DS4"), "xs+125 ys+60", 155, 55)
+AddMappedDropdown(XboxIni, "SETTINGS", "EmulatedController", T("Emulated Controller¹:"), ["XBOX", "DS4"], Map("XBOX", "XBOX", "DS4", "DS4"), "xs+125 ys+60", 155, 55)
 
 if (Layout == "Sony") {
-    ctrlEmu := CtrlSettings[ConfigIni "_Gamepad_EmulatedController"].ctrl
-    ctrlEmu.Text := "XBOX"
-    ctrlEmu.Enabled := false
+    kEmu := XboxIni "_SETTINGS_EmulatedController"
+    if (CtrlSettings.Has(kEmu)) {
+        ctrlEmu := CtrlSettings[kEmu].ctrl
+        ctrlEmu.Text := "XBOX"
+        ctrlEmu.Enabled := false
+    }
 }
 
 LanguagesList := ["English"]
@@ -1982,7 +1987,7 @@ AddInput(ConfigIni, "Gamepad", "LongPressTimeOut", T("LongPress Button delay:"),
 MainGui.Add("Text", "xs+360 ys+55", T("(ms)"))
 
 AddInput(ConfigIni, "KEYBOARD", "Opacity", T("Keyboard Opacity:"), , "xs+125 ys+85", 167, 50, true, "0-255")
-AddInput(ConfigIni, "KEYBOARD", "KeyWidth", T("Keyboard Button Width:"), , "xs+125 ys+115", 167, 50, true, "0-255")
+AddInput(ConfigIni, "KEYBOARD", "KeyWidth", T("Keyboard Button Width:"), , "xs+125 ys+115", 167, 50, true, "33-100")
 
 AddMappedDropdown(ConfigIni, "SETTINGS", "OsdType", T("OSD Type:"), [T("AHK"), T("RTSS")], Map(T("AHK"), "0", T("RTSS"), "1"), "xs+125 ys+145", 167, 50)
 
@@ -2022,8 +2027,8 @@ MainGui.Add("Text", "x25 y+2 w820", T("- Keyboard button widht: 33 - TabTip like
 MainGui.Add("Text", "x25 y+2 w820", T("- Assign RUN-EXE and KILL-EXE to gamepad button in the Joy-Con / Sony tab"))
 
 MainGui.Add("Text", "x17 y+3 cRed", T("¹ Emulated Controller"))
-MainGui.Add("Text", "x+0 w820", T(": For DirectInput games, like Half-Life 2, F.E.A.R., NFS classic series, you can change the controller"))
-MainGui.Add("Text", "x25 y+1 w820", T("type to DS4. When you launch JCAdvacne, ‘Wireless Controller’ will appear instead of ‘Xbox 360 Controller’"))
+MainGui.Add("Text", "x+0 w820", T(": For DirectInput games, like F.E.A.R. or for passing Joy-Con with gyro support to STEAM/RPCS3."))
+MainGui.Add("Text", "x25 y+1 w820", T("Change type to DS4. When you launch JCAdvacne, ‘Wireless Controller’ will appear instead of ‘Xbox 360 Controller’"))
 
 ; =========================================
 ; GLOBAL BUTTONS & EVENTS

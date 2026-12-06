@@ -1,15 +1,34 @@
 #Requires AutoHotkey v2.0
-#SingleInstance Force
+;#SingleInstance Force
+#SingleInstance Off
 
 ; ==============================================================================
 ; МГНОВЕННЫЙ КИЛЛ-СВИТЧ (ВЫЗОВ/ЗАКРЫТИЕ ПО ОДНОЙ КНОПКЕ ГЕЙМПАДА)
 ; ==============================================================================
+/*
 global LockFile := A_Temp . "\osk_couch_state.lock"
 if FileExist(LockFile) {
     try FileDelete(LockFile)
     ExitApp()
 }
 try FileAppend("1", LockFile)
+*/
+
+; Создаём именованный мьютекс в пространстве текущей сессии пользователя (Local\), больше никаких файлов на диске
+global hMutex := DllCall("CreateMutexW", "Ptr", 0, "Int", true, "Str", "Local\osk_couch_state", "Ptr")
+
+if (A_LastError = 183) { ; 183 = ERROR_ALREADY_EXISTS (клавиатура уже запущена)
+    DllCall("CloseHandle", "Ptr", hMutex)
+    
+    ; Находим скрытое окно первого экземпляра
+    DetectHiddenWindows(true)
+    for hwnd in WinGetList(A_ScriptFullPath " ahk_class AutoHotkey") {
+        if (hwnd != A_ScriptHwnd) {
+            PostMessage(0x0010, 0, 0, , hwnd) ; 0x0010 = WM_CLOSE (штатное закрытие с вызовом OnExit)
+        }
+    }
+    ExitApp()
+}
 
 ; ==============================================================================
 ; НАСТРОЙКИ (CONFIG.INI И ЦВЕТОВАЯ ПАЛИТРА)
@@ -51,34 +70,35 @@ global KeyRepeatInterval := Integer(400 - (NumGet(rawSpeed, "UInt") * 367 / 31))
 ; [1:EN, 2:EN_Shift, 3:RU, 4:RU_Shift, 5:SYM, 6:Width]
 ; ==============================================================================
 global Layout := [
-    ; Ряд 1: Цифры / Слой символов: Esc, цифры, Tab (12.0u)
+    ; Ряд 1: Цифры + Backspace ⌫ в правом верхнем углу (12.0u)
     [["``","~","ё","Ё","{Esc}",1.0], ["1","!","1","!","1",1.0], ["2","@","2",'"',"2",1.0], ["3","#","3","№","3",1.0],
      ["4","$","4",";","4",1.0], ["5","%","5","%","5",1.0], ["6","^","6",":","6",1.0], ["7","&","7","?","7",1.0],
-     ["8","*","8","*","8",1.0], ["9","(","9","(","9",1.0], ["0",")","0",")","0",1.0], ["-","_","-","_","{Tab}",1.0]],
+     ["8","*","8","*","8",1.0], ["9","(","9","(","9",1.0], ["0",")","0",")","0",1.0],
+     ["{Backspace}","{Backspace}","{Backspace}","{Backspace}","{Backspace}",1.0]],
 
     ; Ряд 2: Буквы / Слой символов: скобки и математика (12.0u)
     [["q","Q","й","Й","[",1.0], ["w","W","ц","Ц","]",1.0], ["e","E","у","У","{",1.0], ["r","R","к","К","}",1.0],
      ["t","T","е","Е","<",1.0], ["y","Y","н","Н",">",1.0], ["u","U","г","Г","=",1.0], ["i","I","ш","Ш","+",1.0],
      ["o","O","щ","Щ","-",1.0], ["p","P","з","З","*",1.0], ["[","{","х","Х","/",1.0], ["]","}","ъ","Ъ","\",1.0]],
 
-    ; Ряд 3: Буквы + Backspace ⌫ (1.0u) / Слой символов: спецсимволы + Backspace ⌫ (12.0u)
+    ; Ряд 3: Буквы + \| над Enter / В слое символов: спецсимволы + знак параграфа § (12.0u)
     [["a","A","ф","Ф","!",1.0], ["s","S","ы","Ы","@",1.0], ["d","D","в","В","#",1.0], ["f","F","а","А","$",1.0],
      ["g","G","п","П","%",1.0], ["h","H","р","Р","^",1.0], ["j","J","о","О","&",1.0], ["k","K","л","Л","_",1.0],
      ["l","L","д","Д","~",1.0], [";",":","ж","Ж",'"',1.0], ["'","`"","э","Э","'",1.0],
-     ["{Backspace}","{Backspace}","{Backspace}","{Backspace}","{Backspace}",1.0]],
+     ["|","|","\","|","§",1.0]],
 
-    ; Ряд 4: Shift 🠉 (1.5u) | Буквы + /| и \| | Enter ⮠ (1.5u) = 12.0u
-    [["Shift","Shift","Shift","Shift","Shift",1.5],
+    ; Ряд 4: Shift (1.5u) | Буквы + статичные /\ | Enter ⮠ (1.5u) / В слое символов: Tab слева (1.5u) (12.0u)
+    [["Shift","Shift","Shift","Shift","{Tab}",1.5],
      ["z","Z","я","Я","(",1.0], ["x","X","ч","Ч",")",1.0], ["c","C","с","С","№",1.0], ["v","V","м","М","₽",1.0],
-     ["b","B","и","И","€",1.0], ["n","N","т","Т","£",1.0], ["m","M","ь","Ь","|",1.0], ["/","|","б","Б","«",1.0],
+     ["b","B","и","И","€",1.0], ["n","N","т","Т","£",1.0], ["m","M","ь","Ь","|",1.0], ["/","/","б","Б","«",1.0],
      ["\","\","ю","Ю","»",1.0],
      ["{Enter}","{Enter}","{Enter}","{Enter}","{Enter}",1.5]],
 
-    ; Ряд 5: § (1.0u) | ! / ← (1.0u) | , / ↑ (1.0u) | Пробел ␣ (5.0u) | . / ↓ (1.0u) | ? / → (1.0u) | Язык (1.5u) | Ручка (0.5u) = 12.0u
-    [["Sym","Sym","Sym","Sym","Sym",1.0],
+    ; Ряд 5: Sym (1.5u) | ! / ← (1.0u) | , / ↑ (1.0u) | Пробел ␣ (4.5u) | . / ↓ (1.0u) | ? / → (1.0u) | Язык (1.5u) | Ручка (0.5u) = 12.0u
+    [["Sym","Sym","Sym","Sym","Sym",1.5],
      ["!","!","!","!","{Left}",1.0],
      [",","<",",","/","{Up}",1.0],
-     ["{Space}","{Space}","{Space}","{Space}","{Space}",5.0],
+     ["{Space}","{Space}","{Space}","Space","{Space}",4.5],
      [".",">",".","\","{Down}",1.0],
      ["?","?","?","?","{Right}",1.0],
      ["Lang","Lang","Lang","Lang","Lang",1.5],
@@ -134,8 +154,8 @@ For rowIndex, row in Layout {
         yPos := (keyIndex == 1) ? "y+" . Margin : "yp"
         kWidth := Integer(BaseW * keyData[6] + (keyData[6] - 1) * Margin)
 
-        ;lbl := (keyData[1] = "{Space}") ? "Space" : (keyData[1] = "{Backspace}") ? "⌫" : (keyData[1] = "{Enter}") ? "⮠" : (keyData[1] = "Shift") ? "🠉" : (keyData[1] = "Sym") ? "§" : (keyData[1] = "Lang") ? CurrentLang : (CurrentLang == "RU" ? keyData[3] : keyData[1])
-		lbl := (keyData[1] = "{Space}") ? "␣" : (keyData[1] = "{Backspace}") ? "⌫" : (keyData[1] = "{Enter}") ? "⮠" : (keyData[1] = "Shift") ? "🠉" : (keyData[1] = "Sym") ? "§" : (keyData[1] = "Lang") ? CurrentLang : (CurrentLang == "RU" ? keyData[3] : keyData[1])
+		;lbl := (keyData[1] = "{Space}") ? "␣" : (keyData[1] = "{Backspace}") ? "⌫" : (keyData[1] = "{Enter}") ? "⮠" : (keyData[1] = "Shift") ? "🠉" : (keyData[1] = "Sym") ? "§" : (keyData[1] = "Lang") ? CurrentLang : (CurrentLang == "RU" ? keyData[3] : keyData[1])
+		lbl := (keyData[1] = "{Space}") ? "␣" : (keyData[1] = "{Backspace}") ? "⌫" : (keyData[1] = "{Enter}") ? "⏎" : (keyData[1] = "Shift") ? "⇧" : (keyData[1] = "Sym") ? "§" : (keyData[1] = "Lang") ? CurrentLang : (CurrentLang == "RU" ? keyData[3] : keyData[1])
 
         ctrl := VKGui.Add("Text", xPos . " " . yPos . " w" . kWidth . " h" . BaseH . " Center 0x200 0x80 +0x100 Background" . COLOR_KEY, lbl)
         ctrl.RowIdx := rowIndex, ctrl.KeyIdx := keyIndex, ctrl.UWidth := keyData[6]
@@ -151,20 +171,38 @@ For rowIndex, row in Layout {
             global SymCtrl := ctrl
             ctrl.OnEvent("Click", OnSymToggleClick)
             KeyMap[ctrl.Hwnd] := {EN: "Sym", EN_S: "Sym", RU: "Sym", RU_S: "Sym", SYM: "Sym", Ctrl: ctrl}
-        } else if (keyData[1] == "{Enter}") {
+        /*
+		} else if (keyData[1] == "{Enter}") {
             global EnterCtrl := ctrl
             ctrl.SetFont("s" . Integer(FSize * 1.45))
             ctrl.OnEvent("Click", OnKeyClick)
             ctrl.OnEvent("DoubleClick", OnKeyClick)
             KeyMap[ctrl.Hwnd] := {EN: keyData[1], EN_S: keyData[2], RU: keyData[3], RU_S: keyData[4], SYM: keyData[5], Ctrl: ctrl}
-		} else if (keyData[1] == "{Space}") {
-            global SpaceCtrl := ctrl
-            ctrl.SetFont("s" . Integer(FSize * 1.3)) ; Настройка размера значка ␣ (меняй 1.3 на любое число)
+		*/
+		} else if (keyData[1] == "{Enter}") {
+            global EnterCtrl := ctrl
+            ctrl.SetFont("s" . Integer(FSize * 1.75) . " Bold")
+			;ctrl.SetFont("s" . Integer(FSize * 1.95))
             ctrl.OnEvent("Click", OnKeyClick)
             ctrl.OnEvent("DoubleClick", OnKeyClick)
             KeyMap[ctrl.Hwnd] := {EN: keyData[1], EN_S: keyData[2], RU: keyData[3], RU_S: keyData[4], SYM: keyData[5], Ctrl: ctrl}	
-        } else if (keyData[1] == "Shift") {
+		} else if (keyData[1] == "{Space}") {
+            global SpaceCtrl := ctrl
+            ctrl.SetFont("s" . Integer(FSize * 1.15)) ; Оптимальный кегль: аккуратно по центру без прилипания к краям
+            ctrl.OnEvent("Click", OnKeyClick)
+            ctrl.OnEvent("DoubleClick", OnKeyClick)
+            KeyMap[ctrl.Hwnd] := {EN: keyData[1], EN_S: keyData[2], RU: keyData[3], RU_S: keyData[4], SYM: keyData[5], Ctrl: ctrl}
+        /*
+		} else if (keyData[1] == "Shift") {
             global ShiftCtrl := ctrl
+            ctrl.OnEvent("Click", OnShiftClick)
+            ctrl.OnEvent("DoubleClick", OnShiftDoubleClick)
+            KeyMap[ctrl.Hwnd] := {EN: "Shift", EN_S: "Shift", RU: "Shift", RU_S: "Shift", SYM: "Shift", Ctrl: ctrl}
+		*/
+		} else if (keyData[1] == "Shift") {
+            global ShiftCtrl := ctrl
+            ctrl.SetFont("s" . Integer(FSize * 1.45) . " Bold") ; Утолщённый жирный контур для пустотелого Shift
+			;ctrl.SetFont("s" . Integer(FSize * 1.35))
             ctrl.OnEvent("Click", OnShiftClick)
             ctrl.OnEvent("DoubleClick", OnShiftDoubleClick)
             KeyMap[ctrl.Hwnd] := {EN: "Shift", EN_S: "Shift", RU: "Shift", RU_S: "Shift", SYM: "Shift", Ctrl: ctrl}
@@ -270,8 +308,10 @@ OnKeyClick(GuiCtrl, *) {
 OnShiftClick(*) {
     global ShiftState, IsSymLayer
     try SoundPlay(A_WinDir . "\Media\Windows Navigation Start.wav")
-    if (IsSymLayer)
+    if (IsSymLayer) {
+        SendInput("{Tab}")
         return
+    }
     ShiftState := (ShiftState == 2) ? 0 : (ShiftState == 1 ? 0 : 1)
     UpdateKeyLabels()
 }
@@ -304,9 +344,19 @@ OnSymToggleClick(*) {
 UpdateKeyLabels() {
     global ShiftState, CurrentLang, IsSymLayer
     For hwnd, item in KeyMap {
+		/*
         if (item.EN == "Shift") {
-            item.Ctrl.Opt("+Background" . (ShiftState ? COLOR_HOVER : COLOR_KEY))
-            item.Ctrl.Value := (IsSymLayer) ? "" : ((ShiftState == 2) ? "⇪" : "🠉")
+            item.Ctrl.Opt("+Background" . ((ShiftState && !IsSymLayer) ? COLOR_HOVER : COLOR_KEY))
+            item.Ctrl.Value := IsSymLayer ? "Tab" : ((ShiftState == 2) ? "⇪" : "🠉")
+            item.Ctrl.Redraw()
+            continue
+        }
+		*/
+		if (item.EN == "Shift") {
+            item.Ctrl.Opt("+Background" . ((ShiftState && !IsSymLayer) ? COLOR_HOVER : COLOR_KEY))
+            ; Для слова Tab берем базовый размер FSize, для стрелки ⇧ — увеличенный
+            item.Ctrl.SetFont("s" . Integer(FSize * (IsSymLayer ? 1.0 : 1.45)) . " Bold")
+            item.Ctrl.Value := IsSymLayer ? "Tab" : ((ShiftState == 2) ? "⇪" : "⇧")
             item.Ctrl.Redraw()
             continue
         }
@@ -317,13 +367,17 @@ UpdateKeyLabels() {
         }
         if (item.EN == "Sym") {
             item.Ctrl.Opt("+Background" . (IsSymLayer ? COLOR_HOVER : COLOR_KEY))
-            item.Ctrl.Value := IsSymLayer ? (CurrentLang == "RU" ? "Абв" : "abc") : "§"
+            item.Ctrl.Value := IsSymLayer ? (CurrentLang == "RU" ? "Абв" : "Abc") : "§"
             item.Ctrl.Redraw()
             continue
         }
         if (item.EN == "⤡")
             continue
-
+		if (item.EN == "{Space}") {
+            item.Ctrl.Value := "␣"
+            item.Ctrl.Redraw()
+            continue
+        }
         if (IsSymLayer) {
             val := item.SYM
         } else {
@@ -332,7 +386,9 @@ UpdateKeyLabels() {
 
         ;lbl := (val = "{Space}") ? "Space" : (val = "{Backspace}") ? "⌫" : (val = "{Enter}") ? "⮠" : (val = "{Tab}") ? "Tab" : (val = "{Esc}") ? "Esc" : (val = "{Left}") ? "←" : (val = "{Right}") ? "→" : val
 		;lbl := (val = "{Space}") ? "␣" : (val = "{Backspace}" || val = "Bksp") ? "⌫" : (val = "{Enter}" || val = "Enter") ? "⮠" : (val = "{Tab}" || val = "Tab") ? "Tab" : (val = "{Esc}") ? "Esc" : (val = "{Left}") ? "←" : (val = "{Right}") ? "→" : val
-		lbl := (val = "{Space}") ? "␣" : (val = "{Backspace}" || val = "Bksp") ? "⌫" : (val = "{Enter}" || val = "Enter") ? "⮠" : (val = "{Tab}" || val = "Tab") ? "Tab" : (val = "{Esc}") ? "Esc" : (val = "{Left}") ? "←" : (val = "{Right}") ? "→" : (val = "{Up}") ? "↑" : (val = "{Down}") ? "↓" : val
+		;lbl := (val = "{Space}") ? "␣" : (val = "{Backspace}" || val = "Bksp") ? "⌫" : (val = "{Enter}" || val = "Enter") ? "⮠" : (val = "{Tab}" || val = "Tab") ? "Tab" : (val = "{Esc}") ? "Esc" : (val = "{Left}") ? "←" : (val = "{Right}") ? "→" : (val = "{Up}") ? "↑" : (val = "{Down}") ? "↓" : val
+		;lbl := (keyData[1] = "{Space}") ? "␣" : (keyData[1] = "{Backspace}") ? "⌫" : (keyData[1] = "{Enter}") ? "⏎" : (keyData[1] = "Shift") ? "🠉" : (keyData[1] = "Sym") ? "§" : (keyData[1] = "Lang") ? CurrentLang : (CurrentLang == "RU" ? keyData[3] : keyData[1])
+		lbl := (val = "{Space}") ? "␣" : (val = "{Backspace}" || val = "Bksp") ? "⌫" : (val = "{Enter}" || val = "Enter") ? "⏎" : (val = "{Tab}" || val = "Tab") ? "Tab" : (val = "{Esc}") ? "Esc" : (val = "{Left}") ? "←" : (val = "{Right}") ? "→" : (val = "{Up}") ? "↑" : (val = "{Down}") ? "↓" : val
 
         item.Ctrl.Value := lbl
     }
@@ -378,7 +434,7 @@ WM_MOUSEMOVE(wParam, lParam, msg, hwnd) {
     if (IsSet(BtnClose) && hwnd == BtnClose.Hwnd) {
         BtnClose.Opt("+BackgroundE81123"), BtnClose.Redraw()
         LastHover := hwnd
-        SetTimer(CleanStuckHover, 50)
+        SetTimer(CleanStuckHover, 100)
         return
     }
 
@@ -392,7 +448,7 @@ WM_MOUSEMOVE(wParam, lParam, msg, hwnd) {
             KeyMap[hwnd].Ctrl.Opt("+Background" . COLOR_HOVER)
             KeyMap[hwnd].Ctrl.Redraw()
             LastHover := hwnd
-            SetTimer(CleanStuckHover, 50)
+            SetTimer(CleanStuckHover, 100)
         } else {
             LastHover := 0
         }
@@ -496,15 +552,17 @@ WM_LBUTTONDOWN(wParam, lParam, msg, hwnd) {
 
         newFSize := Integer(BaseFontSize * ScaleFactor)
         VKGui.SetFont("s" . newFSize)
-        For c in KeyList
+		For c in KeyList
             c.SetFont("s" . newFSize)
-        if (IsSet(EnterCtrl) && EnterCtrl)
-            EnterCtrl.SetFont("s" . Integer(newFSize * 1.45))
+		if (IsSet(EnterCtrl) && EnterCtrl)
+            ;EnterCtrl.SetFont("s" . Integer(newFSize * 1.95))
+            EnterCtrl.SetFont("s" . Integer(newFSize * 1.75) . " Bold")
+		if (IsSet(ShiftCtrl) && ShiftCtrl)
+            ShiftCtrl.SetFont("s" . Integer(newFSize * (IsSymLayer ? 1.0 : 1.45)) . " Bold")
 		if (IsSet(SpaceCtrl) && SpaceCtrl)
-            SpaceCtrl.SetFont("s" . Integer(newFSize * 1.75))	
+            SpaceCtrl.SetFont("s" . Integer(newFSize * 1.15))
         DragBar.SetFont("s" . Integer(newFSize * 0.7))
         BtnClose.SetFont("s" . Integer(newFSize * 0.7))
-            
         IniWrite(Round(ScaleFactor, 2), ConfigFile, "KEYBOARD", "ScaleFactor")
         IniWrite(KeyboardOpacity, ConfigFile, "KEYBOARD", "Opacity")
         IniWrite(wx, ConfigFile, "KEYBOARD", "PosX"), IniWrite(wy, ConfigFile, "KEYBOARD", "PosY")
@@ -545,7 +603,7 @@ OnGuiSize(guiObj, minMax, width, height) {
             if (ctrl.KeyIdx == Layout[curRow].Length)
                 kW := (mX + KeysTotalW) - curX
 
-            ctrl.Move(curX, curY, kW, BaseH)
+			ctrl.Move(curX, curY, kW, BaseH)
             curX += kW + Margin
         }
     }
@@ -562,6 +620,6 @@ WM_EXITSIZEMOVE(wParam, lParam, msg, hwnd) {
 }
 
 OnCloseClick(*) {
-    try FileDelete(LockFile)
+    ;try FileDelete(LockFile)
     ExitApp()
 }
