@@ -972,7 +972,7 @@ $$\text{Горизонтальная доминирует} \implies |rx| > |ry|$
 **Эмуляция DirectInput геймпада DualShock 4:** создаёт виртуальный DS4 dinput контроллер вместо xinput Xbox #50 controller. Можно использовать для dinput игр, таких как F.E.A.R. или классической серии NFS. Также можно использовать для проброса в STEAM или RPCS3. Joy-con, с функцией stick as triggers может эмулировать Dualshock 4 с полной поддержкой всех кнопок, осей и данных гироскопа.  
 
 #### DS4 проброс IMU и Synthetic DS4 Gyro (`DS4GyroToSteam`):
-* Настройка `[SETTINGS] DS4GyroToSteam` в игровом .ini профиле :
+* Настройка `DS4GyroToSteam` в .ini профиле :
   * **`0` (Raw IMU Mode):**  Шлёт "необработанные" эмулятором данные гироскопа/акселерометра прямо в Steam Input / RPCS3. Все настройки кнопок, осей и гиро настраиваются там. JCAdvance всё ещё имеет возможность Gyro Mouse / Gyro Stick.
  
   * **`1` (Synthetic DS4 Gyro — JCAdvance-главный):** Steam как прозрачная прослойка к управлению в игре:
