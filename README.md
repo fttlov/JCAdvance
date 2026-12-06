@@ -933,14 +933,15 @@ List of all available commands and aliases:<br>
 * New profile setting `[SETTINGS] DS4GyroToSteam`:
   * **`0` (Raw IMU Mode):** Sends unprocessed raw gyro and accelerometer data directly to Steam Input / RPCS3 (all motion tuning is handled on the Steam/emulator side). JCAdvance standard Gyro Mouse / Gyro Stick remains available.
   * **`1` (Synthetic DS4 Gyro — JCAdvance-Managed):** Turns Steam Input into a 1:1 passthrough while keeping the entire JCAdvance pipeline active:
-    * All JCAdvance features work natively inside Steam Input games: **Planar Space**, **Ratchet Delay (`RatchetDelayTime`)**, **EMA Smoothing**, **Tightening**, **Parametric Gyro Acceleration**, **Action Layers + MUTE**, and stick **(Anti-)Deadzone / Linearity**.
+    * All JCAdvance features work natively inside Steam Input games: **Gyro Space**, , **Control button**, **Action Layers + MUTE**, **Gyro Activation Delay (`RatchetDelayTime`)**, **EMA Smoothing**, **Tightening**, **Parametric Gyro Acceleration**, and stick **(Anti-)Deadzone / Linearity**.
     * Uses **Gyro Mouse** profile parameters (`MouseSensX/Y`, `MouseSmooth`, linear acceleration). Standard Gyro Mouse/Stick output is automatically disabled to prevent double input.
     * Injects a static `(0, +1g, 0)` gravity vector so Steam Input applies an identity transform with **zero double Gyro Space distortion**.
 * **Recommended Steam Input Setup (`DS4GyroToSteam = 1`):**
   * Enable **PlayStation Controller Support** in Steam.
   * Set all Steam gyro filters (Smoothing, Tightening, Acceleration, Deadzone) to `0` / Default and activation to **Always On**.
-  * Set Gyro Space to **Local Space → Yaw**.
+  * Set Gyro Space to ** → Yaw**.
   * Set Steam Gyro Sensitivity to **`16200`** with a **`1.0`** multiplier *(for Source Engine games, this matches JCAdvance `MouseSens = 100` / `3375px`)* and in-game gyro sensitivity to **`1.0`**.
+  * Use parametric gyro acceleration in JCAdvance.
 
 #### Per-Profile Controller Emulation:
 * Moved `EmulatedController` (`Xbox` / `DS4`) from `Config.ini` to `[SETTINGS]` inside individual profile `.ini` files *(loaded once at startup)*.
