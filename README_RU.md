@@ -969,7 +969,7 @@ $$\text{Горизонтальная доминирует} \implies |rx| > |ry|$
 <details>
   <summary><h3>Эмуляция DualShock 4 (для контроллеров Nintendo)</h3></summary>
 
-**Эмуляция DirectInput геймпада DualShock 4:** создаёт виртуальный DS4 dinput контроллер вместо xinput Xbox #50 controller. Можно использовать для dinput игр, таких как F.E.A.R. или классической серии NFS. Также можно использовать для проброса в STEAM или RPCS3. Joy-con, с функцией stick as triggers может эмулировать Dualshock 4 с полной поддержкой всех кнопок, осей и данных гироскопа.  
+**Эмуляция DirectInput геймпада DualShock 4:** создаёт виртуальный DS4 dinput контроллер вместо xinput Xbox 360 controller. Можно использовать для dinput игр, таких как F.E.A.R. или классической серии NFS. Также можно использовать для проброса в STEAM или RPCS3. Joy-con, с функцией stick as triggers может эмулировать Dualshock 4 с полной поддержкой всех кнопок, осей и данных гироскопа.  
 
 #### DS4 проброс IMU и Synthetic DS4 Gyro (`DS4GyroToSteam`):
 * Настройка `DS4GyroToSteam` в .ini профиле :
