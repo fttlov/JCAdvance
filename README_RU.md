@@ -269,7 +269,7 @@ __________
 
   ---
 
-### 🟥 Горячие клавиши Nintendo (Модификатор: кнопка `Capture`)
+### 🟥 Горячие клавиши Nintendo (Модификатор: кнопка `Capture`/`Home`)
 
 * `Capture + Home` — Открыть панель Xbox Game Bar в Windows.
 
