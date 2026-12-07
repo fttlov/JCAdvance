@@ -30,7 +30,7 @@
 - **[Adaptive Gyro Motion](#gyro-info)**: independent gyroscope tuning tailored across different controller types
 - **Enhanced auto-calibration** pipeline for Joy-Con to mitigate IMU 'Thermal Drift' (see [details](#calibration))
 - **Parametric Gyro Motion acceleration** engine with an interactive real-time graph and tooltips (see [details](#parametric))
-- **[Stick as Triggers](#gyro-info)** mode: brings full analog trigger functionality to Joy-Cons, bypassing their digital-only limitation
+- **[Stick as Triggers](#stick)** mode: brings full analog trigger functionality to Joy-Cons, bypassing their digital-only limitation
 - **Fully customizable hotkeys** with multi-button chord/combo support (e.g., `R + HOME`)
 - **[Action Layers](#action)** for buttons: bind two distinct in-game actions to a single physical button (short tap vs hold)
 - **'MUTE mode'** in Action Layers: never sacrifice a physical button for Gyro Aiming Control (see [details](#action))
@@ -124,11 +124,11 @@ Each form factor features unique biomechanics, distinct advantages, and hardware
 
 ---
 
-### Overcoming Joy-Con Limitations: 'Stick as Triggers'
+### Overcoming Joy-Con Limitations: '[Stick as Triggers](#stick)'
 
 Since playing with Joy-Cons allows you to completely eliminate the right stick from camera control duties, this enables you to overcome the lack of analog triggers using: <br>
 
-* **'Stick as Triggers'**: allows to use the right stick's Y-axis as virtual analog triggers. These will work alongside the digital buttons you have already assigned to the triggers (like ZL ZR), and can be fully controlled in real time using a customisable hotkey. <br>
+* **'Stick as Triggers'**: allows to use the right stick's Y-axis as virtual analog triggers. These will work alongside the digital buttons you have already assigned to the triggers (like ZL ZR), and can be fully controlled in real time using a customizable hotkey. <br>
 
 Practical examples of 'Stick as Triggers':<br>
 
