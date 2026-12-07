@@ -961,15 +961,15 @@ List of all available commands and aliases:<br>
   * **Value 25:** `~2.7 ms`
   * **Value 50:** `~8 ms`
   * **Value 75:** `~24 ms`
+    
+- **Gyro Activation (Ratchet release) Delay:** Prevents camera twitch when releasing the gyro button during ratcheting (default: 150 ms; active only in Hold to Pause mode).
+
+- **Melee Gyro Gesture:** Map physical punches or hammer swings to virtual buttons with adjustable G-force thresholds.
 
 - **Low Battery Alert:**
   Added an automatic low-battery warning: a dual combined alert is played (3 descending beeps + synchronized vibration pulses).
   * **For Joy-Con**: When the charge is <=25%, with a reminder after 20 minutes.
   * **For Sony**: When the charge is <=20% and when it is <=10%
-    
-- **Gyro Activation (Ratchet release) Delay:** Prevents camera twitch when releasing the gyro button during ratcheting (default: 150 ms; active only in Hold to Pause mode).
-
-- **Melee Gyro Gesture:** Map physical punches or hammer swings to virtual buttons with adjustable G-force thresholds.
 
 - **Joy-Con Split Mode:** Horizontal individual Joy-Con grip mode with SL/SR/HOME/CAPTURE mapping. Experimental and limited due to lack of inputs.
 
