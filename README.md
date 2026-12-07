@@ -204,6 +204,10 @@ The original DSAdvance menu was overly cluttered. A modernized 3-tier menu has b
   <details>
     <summary><b>🎮 Full Hotkey & Touchpad Reference (expand)</b></summary>
 
+  > 📌 **Note on CAPTURE & HOME Buttons:**  
+  > By default, `CAPTURE` and `HOME` act as system modifier keys (used for profile switching, on-the-fly sensitivity adjustment, and hotkey chords) protected by a 75 ms leak-prevention buffer.  
+  > If you explicitly bind an in-game action (Xbox button or Keyboard key) to `CAPTURE` or `HOME`, the buffer is bypassed, and the button functions as a standard, instant 0 ms input. Hotkey combinations will still trigger, but the primary button action may register in the game prior to the combo activation.
+
   ### 💻 Keyboard Hotkeys
 
   * `ALT + Esc` — Exit application.
@@ -311,10 +315,6 @@ The original DSAdvance menu was overly cluttered. A modernized 3-tier menu has b
   <sub> Picture from **[DSAdvance official repository](https://github.com/r57zone/DSAdvance)**</sub>
 
   </details>
-
-  > 📌 **Note on CAPTURE & HOME Buttons:**  
-  > By default, `CAPTURE` and `HOME` act as system modifier keys (used for profile switching, on-the-fly sensitivity adjustment, and hotkey chords) protected by a 75 ms leak-prevention buffer.  
-  > If you explicitly bind an in-game action (Xbox button or Keyboard key) to `CAPTURE` or `HOME`, the buffer is bypassed, and the button functions as a standard, instant 0 ms input. Hotkey combinations will still trigger, but the primary button action may register in the game prior to the combo activation.
 
 ### Settings
 
