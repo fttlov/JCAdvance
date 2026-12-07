@@ -788,18 +788,9 @@ The horizontal X-axis is isolated to avoid accidental camera nudges when moving 
 Converts the stick into 4 digital buttons (`RS-UP`, `RS-DOWN`, `RS-LEFT`, `RS-RIGHT`) mapped to any virtual Xbox, keyboard, or mouse input.<br>
 *Note: In Trigger mode (1), the horizontal X-axis remains available for two digital shortcut buttons (`RS-LEFT`, `RS-RIGHT`).*
 
-<details>
-  <summary>Axis Isolation & Diagonal Filtering</summary>
-
-To prevent accidental diagonal cross-chatter, JCAdvance applies mathematical axis isolation in real-time via `fabs()`:
-
-$$\text{Vertical Dominance} \implies |ry| \ge |rx|$$
-$$\text{Horizontal Dominance} \implies |rx| > |ry|$$
-
-* **In Mode 2 (As Buttons)**: The engine detects the dominant axis and mutes perpendicular directions. The stick behaves like a crisp, tactile 4-way mechanical D-pad.
-* **In Mode 1 (As Triggers)**: When the vertical axis dominates, trigger deflection engages cleanly while horizontal buttons are muted. When the horizontal axis dominates, trigger outputs are suppressed, allowing clean shortcut button clicks.
-
-</details>
+⚠️ Note:
+- RS-LEFT / RS-RIGHT trigger isolation: digital side buttons now require >75% horizontal deflection inside a narrow ±26.5° corridor, preventing accidental button presses while modulating throttle/brake on the Y axis in stick as triggers mode. 
+- In stick as button mode RS-UP / RS-DOWN require 33% vertical deflection, RS-LEFT / RS-RIGHT - 66%
 
 </details>
 
