@@ -274,7 +274,7 @@ The original DSAdvance menu was overly cluttered. A modernized 3-tier menu has b
 
     ---
 
-  ### 🟥 Nintendo Controller Hotkeys (Modifier: `Capture` button)
+  ### 🟥 Nintendo Controller Hotkeys (Modifier: `Capture`/`Home` button)
 
   * `Capture + Home` — Open Windows Xbox Game Bar.
 
