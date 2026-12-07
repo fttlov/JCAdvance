@@ -739,7 +739,7 @@ Assigning an action to `LongPress` splits button behavior:
 
 #### 2. MUTE Mode — The Solution for Gyro Aiming
 
-Gyro aiming requires an activation button. To avoid sacrificing in-game button functions, JCAdvance provides the special **`MUTE`** action.
+Gyro aiming requires an activation (control) button. To avoid sacrificing in-game button functions, JCAdvance provides the special **`MUTE`** action.
 
 **Setup Workflow:**
 
@@ -747,10 +747,8 @@ Gyro aiming requires an activation button. To avoid sacrificing in-game button f
 2. In `LongPress`, set the same button to **`MUTE`**.
 3. In the **Hotkeys** tab, bind `X` as the `Gyro Control Button`.
 
-**Result:** A quick tap triggers the in-game action (flashlight/relaod), while holding activates Gyro Aiming Button **instantly (with zero lag, bypassing the Threshold 200 ms ratchet timer)** without triggering unwanted in-game button presses.<br>
+**Result:** A quick tap triggers the in-game action (flashlight/reload), while holding activates Gyro Aiming Button **instantly (with zero lag, bypassing the Threshold 200 ms ratchet timer)** without triggering unwanted in-game button presses.<br>
 Full gyro activation without losing a single gamepad button!
-
-> ⚠️ *Note: Assigning any action to `LongPress` removes continuous holding capability from the `Regular` action — it always executes as a single click on release.*
 
 </details>
 
