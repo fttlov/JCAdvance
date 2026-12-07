@@ -992,7 +992,7 @@ The code has been completely rewritten to perform genuine DirectInput device enu
 
 ### Bugfixes & Enhancements
 
-- Improved Joy-Con rumble handling.<br>
+- Improved Joy-Con rumble code (from SDL3).<br>
 - Optimized connect/disconnect stability when handling dual Joy-Cons.<br>
 - Fixed crash when simultaneously disconnecting both Joy-Cons.<br>
 - Fixed unresponsive inputs when disconnecting Joy-Con 1 and connecting Joy-Con 2.<br>
