@@ -948,7 +948,7 @@ List of all available commands and aliases:<br>
 ❗ *Switching runtime modes refreshes the console display, which may clear previous on-screen log lines.*
 
 - **Radial Anti-Deadzone:**<br>
-  Compensates for hardcoded, unconfigurable game deadzones using an elliptical radial algorithm that preserves diagonal trajectory angles without geometric distortion.
+  Compensates for hardcoded, unconfigurable in-game deadzones (like Alien Isolation) using an elliptical radial algorithm that preserves diagonal trajectory angles without geometric distortion.
 
   * `AntiDeadZoneLeftX/Y` & `AntiDeadZoneRightX/Y`: Pushes physical stick input outside the game's deadzone.
   * `GyroApplyAntiDeadZone`: Toggles whether anti-deadzone compensation applies to Gyro Stick.
