@@ -103,7 +103,7 @@ Independent gyroscope motion processing settings are implemented for each contro
 
 Physical hand movements in 3D space are translated onto the screen via mathematical coordinate projections in [Gyro Motion Space](#gyro-space):
 
-* For two-handed gamepads, modes **0** or **2** are recommended.
+* For two-handed gamepads, original modes **0** or **2** are recommended.
 * For split Joy-Cons, the specialized **3 (Planar Space)** mode was engineered.
 
 Each form factor features unique biomechanics, distinct advantages, and hardware trade-offs:
