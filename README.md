@@ -336,7 +336,7 @@ Two OSD output engines are available in `Config.exe`:<br>
 1) **AHK OSD (`OSD.exe`)**: Traditional desktop overlay. *Drawbacks:* Incompatible with Exclusive Fullscreen (FSE) games, uses modest background CPU.<br>
 2) **RTSS Direct**: The emulator writes directly into the RivaTuner Statistics Server shared memory pipeline without intermediate wrappers. Zero overhead. *Drawbacks:* Requires a modern RTSS installation; text may overlap with MSI Afterburner / existing RTSS overlays.
 
-⚠️ To eliminate overlay overlapping in RTSS, use the **RTSS OSD Pos X** and **Pos Y** sliders in `Config.exe` (values from 0 to 300, where 0,0 is the top-left corner).
+⚠️ To eliminate overlay overlapping in RTSS, use the **RTSS OSD Pos X** and **Pos Y** sliders in `Config.exe` (where 0,0 is the top-left corner).
 
 * **Triggers**: Raw 8-bit input values (0 to 255).<br>
 * **Sticks**: 16-bit signed deflection (-32768 to 32768).<br>
