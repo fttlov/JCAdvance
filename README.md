@@ -783,12 +783,13 @@ The horizontal X-axis is isolated to avoid accidental camera nudges when moving 
 3. **Other Action Titles:**<br>
    Ideal for games with zoom thresholds (*Metal Gear Solid V*) or focus-aim mechanics (*Hitman*), where a half-pull stabilizes sniper scope sway.
 
+*Note: In Trigger mode (1), the horizontal X-axis remains available for two digital shortcut buttons (`RS-LEFT`, `RS-RIGHT`).*   
+
 ### 🎮 Right Stick as Buttons
 
 Converts the stick into 4 digital buttons (`RS-UP`, `RS-DOWN`, `RS-LEFT`, `RS-RIGHT`) mapped to any virtual Xbox, keyboard, or mouse input.<br>
-*Note: In Trigger mode (1), the horizontal X-axis remains available for two digital shortcut buttons (`RS-LEFT`, `RS-RIGHT`).*
 
-⚠️ Note:
+⚠️ Caution:
 - RS-LEFT / RS-RIGHT trigger isolation: digital side buttons now require >75% horizontal deflection inside a narrow ±26.5° corridor, preventing accidental button presses while modulating throttle/brake on the Y axis in stick as triggers mode. 
 - In stick as button mode RS-UP / RS-DOWN require 33% vertical deflection, RS-LEFT / RS-RIGHT - 66%
 
