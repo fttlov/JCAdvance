@@ -333,8 +333,10 @@ Displays real-time telemetry for analog sticks, triggers, gyroscope angular velo
 
 Two OSD output engines are available in `Config.exe`:<br>
 
-1) **AHK OSD (`OSD.exe`)**: Traditional desktop overlay. *Drawbacks:* Incompatible with Exclusive Fullscreen (FSE) games, uses modest background CPU.<br>
-2) **RTSS Direct**: The emulator writes directly into the RivaTuner Statistics Server shared memory pipeline without intermediate wrappers. Zero overhead. *Drawbacks:* Requires a modern RTSS installation; text may overlap with MSI Afterburner / existing RTSS overlays.
+1) **AHK OSD (`OSD.exe`)**: Traditional desktop overlay.<br>
+*Drawbacks:* Incompatible with Exclusive Fullscreen (FSE) games, uses modest background CPU.<br>
+2) **RTSS Direct**: The emulator writes directly into the RivaTuner Statistics Server shared memory pipeline without intermediate wrappers. Zero overhead.<br>
+*Drawbacks:* Requires a modern RTSS version; text may overlap with MSI Afterburner / existing RTSS overlays.
 
 ⚠️ To eliminate overlay overlapping in RTSS, use the **RTSS OSD Pos X** and **Pos Y** sliders in `Config.exe` (where 0,0 is the top-left corner).
 
