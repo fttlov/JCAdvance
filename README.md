@@ -67,8 +67,8 @@
 - Profile Manager: create, duplicate, switch, and delete layout profiles in a dedicated GUI tab<br>
 - Desktop Mode: Full couch PC control using gyro mouse and keyboard aliases (e.g. copy, paste, volume control) 
 - Fully customizable hotkeys for runtime modes with combo/chord support (e.g., `R + HOME`)
-- Dedicated 'Gyro Activation Button' supporting both Hold to Aim and Hold to Pause behaviors
-- Gyro Activation Delay: prevents camera twitches when releasing the gyro button during ratcheting
+- Dedicated 'Gyro Control Button' supporting both Hold to Aim and Hold to Pause behaviors
+- Gyro Activation Delay: prevents camera twitches when releasing the gyro control button during ratcheting
 - Gyro Space selection: fine-tune coordinate frame projection for specific controllers (see [technical info](#tech-info))<br>
 - Tightening: zero-latency velocity-based filter eliminating hand tremor and sensor noise at near-zero velocities
 - Audio feedback (beep) on successful baseline gyro calibration + hotkeys for manual recalibration
