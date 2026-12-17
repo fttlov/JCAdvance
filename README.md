@@ -246,6 +246,30 @@ The original DSAdvance menu was overly cluttered. A modernized 3-tier menu has b
 
     ---
 
+    ### 🟥 Nintendo Controller Hotkeys (Modifier: `Capture`/`Home` button)
+
+  * `Capture + Home` — Open Windows Xbox Game Bar.
+
+  * `Capture + X` — Increase gyro sensitivity by 10 units (Sens +) **`[Configurable]`**.
+
+  * `Capture + B` — Decrease gyro sensitivity by 10 units (Sens -) **`[Configurable]`**.
+
+  * `Capture + R3` *(right stick click)* — Reset gyro sensitivity to profile defaults.
+
+  * `Capture + Y` — Master Volume Down.
+
+  * `Capture + A` — Master Volume Up.
+
+  * `Capture + R` — Take screenshot (single click) / Start video recording (hold) **`[Configurable]`**.
+
+  * `Capture + Plus` — Cycle vibration strength (0% to 100% in 10% steps).
+
+  * `HOME + L3` *(AutoSprint)* — Toggle "AutoSprint" mode for left stick.
+
+  * `HOME + DPAD Up / Down` — Switch active profile.
+
+    ---  
+
   ### 🟦 Sony Controller Hotkeys (Modifier: `PS` button)
 
   * `PS` *(single tap)* — Open Windows Xbox Game Bar.
@@ -271,30 +295,6 @@ The original DSAdvance menu was overly cluttered. A modernized 3-tier menu has b
   * `PS + Options` — Cycle vibration strength (0% to 100% in 10% steps).
 
   * `PS + DPAD Up / Down` — Switch active profile.
-
-    ---
-
-  ### 🟥 Nintendo Controller Hotkeys (Modifier: `Capture`/`Home` button)
-
-  * `Capture + Home` — Open Windows Xbox Game Bar.
-
-  * `Capture + X` — Increase gyro sensitivity by 10 units (Sens +) **`[Configurable]`**.
-
-  * `Capture + B` — Decrease gyro sensitivity by 10 units (Sens -) **`[Configurable]`**.
-
-  * `Capture + R3` *(right stick click)* — Reset gyro sensitivity to profile defaults.
-
-  * `Capture + Y` — Master Volume Down.
-
-  * `Capture + A` — Master Volume Up.
-
-  * `Capture + R` — Take screenshot (single click) / Start video recording (hold) **`[Configurable]`**.
-
-  * `Capture + Plus` — Cycle vibration strength (0% to 100% in 10% steps).
-
-  * `HOME + L3` *(AutoSprint)* — Toggle "AutoSprint" mode for left stick.
-
-  * `HOME + DPAD Up / Down` — Switch active profile.
 
     ---
 
