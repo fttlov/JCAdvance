@@ -379,7 +379,7 @@ Default rate is now **250 Hz** (`sleepTimeout=4` in `config.ini`).
 ⚠️ A 500 Hz mode has been added for DS4, DualSense users
 
 <details>
-  <summary>Why exactly 250Hz ?</summary>
+  <summary>Under the Hood (expand)</summary>
 
 ### 1. Bluetooth Timeslots and Radio Scheduling
 
