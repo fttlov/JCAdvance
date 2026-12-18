@@ -541,8 +541,8 @@ JCAdvance supports all 3 standard JSL (by Jibb Smart) Gyro Space modes:
 If you hold the gamepad horizontally (which is uncomfortable), the "steering wheel" movement returns in mode 2. <br>
 
 * **Joy-Cons**: Hand movements can turn via wrist rotation or forearm sweeps. Two factors interfere with true vector tracking:
-  * a) **Roll**: Wrist twisting clockwise/counter-clockwise ("screwdriver" gesture)
-  * b) **Pitch**: Grip angle ('horizontal' with buttons facing screen or 'vertical' facing ceiling)
+  * a) Wrist twisting clockwise/counter-clockwise ("screwdriver" gesture)
+  * b) Grip angle ('horizontal' with buttons facing screen or 'vertical' facing ceiling)
 
 *Airplane Metaphor:* Imagine the Joy-Con is an airplane: ZR is the nose, ABXY is the roof. Controls: Pitch = nose up/down, Yaw = nose left/right, Roll = twisting around the nose.
 
