@@ -540,7 +540,9 @@ JCAdvance supports all 3 standard JSL (by Jibb Smart) Gyro Space modes:
 
 If you hold the gamepad horizontally (which is uncomfortable), the "steering wheel" movement returns in mode 2. <br>
 
-* **Joy-Cons**: Hand movements can turn via wrist rotation or forearm sweeps. Two factors interfere with true vector tracking:
+* **Joy-Cons** controllers offer different degrees of freedom and capabilities, but they also have their limitations. With one hand free, moving the cursor left, right, up, and down is done either by rotating the wrist (less precise but faster) or by moving the entire arm (using the forearm, which is more precise but slower). <br>
+Two factors can negatively affect the cursor’s ability to precisely replicate the hand’s movement vector:
+
   * a) Wrist twisting clockwise/counter-clockwise ("screwdriver" gesture)
   * b) Grip angle ('horizontal' with buttons facing screen or 'vertical' facing ceiling)
 
