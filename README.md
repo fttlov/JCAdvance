@@ -546,7 +546,7 @@ Two factors can negatively affect the cursor’s ability to precisely replicate 
   * a) Wrist twisting clockwise/counter-clockwise ("screwdriver" gesture)
   * b) Grip angle ('horizontal' with buttons facing screen or 'vertical' facing ceiling)
 
-*Airplane Metaphor:* Imagine the Joy-Con is an airplane: ZR is the nose, ABXY is the roof. Controls: Pitch = nose up/down, Yaw = nose left/right, Roll = twisting around the nose.
+*Airplane Metaphor:* Imagine the Joy-Con is an airplane: ZR is the nose, ABXY is the roof. Controls: Pitch = nose up/down, Yaw = nose left/right, Roll = twisting around the nose. Behavior in Different Modes:
 
 * **0**: Roll > 0 skews pitch and yaw axes; requires keeping Joy-Con strictly level (gyro only mode)
 * **1**: Roll < 120° avoids axis skewing; Pitch > 0 causes wrist twists (screwdriver) to influence Yaw (gyro+accelerometer)
