@@ -515,7 +515,7 @@ Launch the emulator, connect Joy-Cons, place on desk, listen for the initializat
 </details>
 
 <details>
-  <summary><h3>Gyro Motion Space</h3></summary>
+  <summary><h3 id="gyro-space">Gyro Motion Space</h3></summary>
 
 Determines how physical controller rotation is projected into cursor, stick, or in-game camera coordinates. The original DSAdvance hardcoded this to "0", severely limiting aiming ergonomics.<br>
 
@@ -557,7 +557,7 @@ For vertical grip, use **Mode 1**.
 </details>
 
 <details>
-  <summary><h3>Tightening</h3></summary>
+  <summary><h3 id="tightening">Tightening</h3></summary>
 
 A dynamic, zero-latency velocity threshold filter by Jibb Smart designed to eliminate micro hand tremor, pulse twitches, and hardware sensor noise. Unlike a traditional deadzone (which bluntly cuts small movements), Tightening gently attenuates sensitivity only at near-zero speeds. Fast movements pass through completely untouched (1:1).
 
