@@ -538,7 +538,7 @@ JCAdvance supports all 3 standard JSL (by Jibb Smart) Gyro Space modes:
   * **0**: Turn controller like a steering wheel (Roll)  (gyro only mode)
   * **2**: Turn controller like tank steering levers (Yaw) (gyro+accelerometer)
 
-If you hold the gamepad horizontally (which is uncomfortable), the "steering wheel" movement returns in mode 2. <br>
+❕If you hold the gamepad horizontally (which is uncomfortable), the "steering wheel" movement returns in mode 2. <br>
 
 * **Joy-Cons** controllers offer different degrees of freedom and capabilities, but they also have their limitations. With one hand free, moving the cursor left, right, up, and down is done either by rotating the wrist (less precise but faster) or by moving the entire arm (using the forearm, which is more precise but slower). <br>
 Two factors can negatively affect the cursor’s ability to precisely replicate the hand’s movement vector:
